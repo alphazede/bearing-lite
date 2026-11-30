@@ -19,6 +19,8 @@ stale or newly affected entries instead of rediscovering unchanged subsystems).
 Completed alignment is not repeated unless relevant source changes invalidate
 its map or the requested scope changes. Reuse confirmed scope and current evidence.
 
+Apply the [Architectural Alignment and Scope thinking posture](../prompt/references/role-loops.md#thinking-profiles-advisory) directly in this controller session.
+
 ## Algorithm
 
 1. Verify the exact root, repository identity, plan directory, and requested

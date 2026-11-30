@@ -21,6 +21,8 @@ explicit setup or catalog-edit request uses [onboard-bearing](../onboard-bearing
 - **Planning Orchestrator:** owns context, specialist dispatch, final plan/design, owner agreement, and the written handoff; does not dispatch implementation.
 - **Implementation Orchestrator:** checks handoff and follows `references/coordinator-migration.md` for wave duties and frozen legacy assignments.
 
+For judgment-based planning strategy and synthesis, apply the [Planning Orchestrator thinking posture](../prompt/references/role-loops.md#thinking-profiles-advisory); mechanical dispatch, authority and state operations retain their prescribed procedures.
+
 1. **Intake:** use `../intake/SKILL.md` to confirm repository and task location. Reuse confirmed inputs; ask only on material ambiguity. Start the Orchestrator in a directory that survives cleanup (outside disposable task worktrees) and name the worktree explicitly for short commands so no Orchestrator process holds a worktree open during cleanup. Once the profile is bound, launch an enabled Scribe once at the start of the Lifecycle at its frozen cadence (`roles.scribe.cadence`, `event` default); never invent or launch a disabled/omitted Scribe.
 2. **Architectural Alignment and Scope:** use `../architectural-alignment/SKILL.md`
    in the controller session to establish architecture, constraints, and shared

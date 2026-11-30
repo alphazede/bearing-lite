@@ -10,7 +10,7 @@ boundary.
 | `hard-authority` | The assigned role, its authority and its stop conditions |
 | `security-independence` | Protected actions, evaluator independence and mandated verification techniques |
 | `required-outcome-evidence` | The objective, known facts, acceptance and the required evidence |
-| `advisory-method` | The selected procedure and expected-files guidance |
+| `advisory-method` | The selected procedure, optional thinking posture (inside LOOP), and expected-files guidance |
 | `model-selected-method` | The implementation approach chosen inside the authorized write set |
 
 | Template field | Class |

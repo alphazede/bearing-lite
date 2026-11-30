@@ -11,6 +11,8 @@ description: >
 
 Controller procedure, not a configured specialist role or extra invocation. Use `../bearing-lite/SKILL.md` and its planning-assembly instructions.
 
+Apply the [Final Planning and Design thinking posture](../prompt/references/role-loops.md#thinking-profiles-advisory) directly in this controller session.
+
 ## Inputs and loop
 
 Consume confirmed alignment/scope (including the chosen process tier: `light` —
