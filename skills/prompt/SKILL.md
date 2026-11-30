@@ -51,7 +51,8 @@ independent review also requires the owner's requested scope and cadence.
    packet with "nothing else changed"; record every fix and changed path in the
    return (while machine-checked `correction-delta.cjs` register-row snapshots
    remain bounded to their named UIDs).
-5. Include the selected loop only. MBSE owns its requirements-
+5. Include the selected loop only, with at most one relevant advisory thinking
+   posture sentence from the same role-loop index; omit it when redundant. MBSE owns its requirements-
    quality pass and self-repairs. Other authors check and repair their own outputs.
    While evaluating, evaluators remain read-only. When the frozen binding enables
    Reviewer repair (`reviewer_repair.enabled`), write the review packet as a plain
