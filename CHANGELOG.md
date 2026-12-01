@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [3.1.4](https://github.com/alphazede/bearing-lite/releases/tag/v3.1.4) - 2026-12-01
+
 - Add advisory thinking postures for existing roles and controller procedures, supporting ambitious but proportional design and implementation without changing role authority, routing or verification. ([PR #293](https://github.com/alphazede/bearing-lite/pull/293))
 
 - Fixed Codex registering no Bearing Lite hooks when installed from the npm package: Codex (0.162.1 through at least 0.172.0) reads a root `plugin.json` that carries the Agent Plugins `$schema` instead of `.codex-plugin/plugin.json` and then loads no plugin hooks, and the package omitted `.codex-plugin/`, so `tools/prepare-codex-plugin.mjs` could not run from it. The npm package now ships `.codex-plugin/`; run `node package/tools/prepare-codex-plugin.mjs --out <new dir>` from the extracted package and install that marketplace. `test/native/codex-hook-discovery.test.mjs` now prepares from `npm pack` output. ([Alphazedehq#787](https://github.com/alphazede/Alphazedehq/issues/787), [PR #292](https://github.com/alphazede/bearing-lite/pull/292))
