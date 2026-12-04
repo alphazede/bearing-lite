@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 470" width="880" height="470" role="img" aria-labelledby="title desc">
+  <title id="title">Bearing Lite Lifecycle Walkthrough</title>
+  <desc id="desc">Animated terminal walkthrough showing a Bearing Lite lifecycle from pi install and user request through alignment, plan, owner approval, bounded implementation, independent review catching and repairing a defect, to evidence complete.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="100%" stop-color="#131a24"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#58a6ff"/>
+      <stop offset="55%" stop-color="#a371f7"/>
+      <stop offset="100%" stop-color="#3fb950"/>
+    </linearGradient>
+    <style>
+      .frame { fill: url(#bg); stroke: #30363d; stroke-width: 1.5; rx: 14; }
+      .chrome { fill: #161b22; }
+      .title-text { fill: #8b949e; font: 500 12.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13px; }
+      .muted { fill: #8b949e; }
+      .bright { fill: #e6edf3; }
+      .blue { fill: #58a6ff; }
+      .purple { fill: #bc8cff; }
+      .green { fill: #3fb950; }
+      .amber { fill: #d29922; }
+      .red { fill: #f85149; }
+      .pill { rx: 5; }
+      .tag { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .row { opacity: 0; animation-duration: 16s; animation-iteration-count: infinite; animation-timing-function: ease-out; }
+      .s1 { animation-name: step1; }
+      .s2 { animation-name: step2; }
+      .s3 { animation-name: step3; }
+      .s4 { animation-name: step4; }
+      .s5 { animation-name: step5; }
+      .s6 { animation-name: step6; }
+      .s7 { animation-name: step7; }
+      .s8 { animation-name: step8; }
+      .prog { transform-origin: 24px 446px; animation: progress 16s linear infinite; }
+      @keyframes step1 { 0%, 2% { opacity: 0; transform: translateY(4px); } 5%, 94% { opacity: 1; transform: translateY(0); } 98%, 100% { opacity: 0; } }
+      @keyframes step2 { 0%, 10% { opacity: 0; transform: translateY(4px); } 13%, 94% { opacity: 1; transform: translateY(0); } 98%, 100% { opacity: 0; } }
+      @keyframes step3 { 0%, 20% { opacity: 0; transform: translateY(4px); } 23%, 94% { opacity: 1; transform: translateY(0); } 98%, 100% { opacity: 0; } }
+      @keyframes step4 { 0%, 31% { opacity: 0; transform: translateY(4px); } 34%, 94% { opacity: 1; transform: translateY(0); } 98%, 100% { opacity: 0; } }
+      @keyframes step5 { 0%, 42% { opacity: 0; transform: translateY(4px); } 45%, 94% { opacity: 1; transform: translateY(0); } 98%, 100% { opacity: 0; } }
+      @keyframes step6 { 0%, 54% { opacity: 0; transform: translateY(4px); } 57%, 94% { opacity: 1; transform: translateY(0); } 98%, 100% { opacity: 0; } }
+      @keyframes step7 { 0%, 66% { opacity: 0; transform: translateY(4px); } 69%, 94% { opacity: 1; transform: translateY(0); } 98%, 100% { opacity: 0; } }
+      @keyframes step8 { 0%, 76% { opacity: 0; transform: translateY(4px); } 79%, 94% { opacity: 1; transform: translateY(0); } 98%, 100% { opacity: 0; } }
+      @keyframes progress { 0% { transform: scaleX(0); } 82% { transform: scaleX(1); } 95% { transform: scaleX(1); opacity: 1; } 99%, 100% { transform: scaleX(0); opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) {
+        .row { opacity: 1; animation: none; }
+        .prog { transform: scaleX(1); animation: none; }
+      }
+    </style>
+  </defs>
+
+  <!-- Terminal frame -->
+  <rect class="frame" x="1" y="1" width="878" height="468"/>
+  <path class="chrome" d="M2 15 Q2 2 15 2 L865 2 Q878 2 878 15 L878 38 L2 38 Z"/>
+  <line x1="2" y1="38" x2="878" y2="38" stroke="#30363d" stroke-width="1"/>
+  <circle cx="22" cy="20" r="5.5" fill="#ff5f56"/>
+  <circle cx="40" cy="20" r="5.5" fill="#ffbd2e"/>
+  <circle cx="58" cy="20" r="5.5" fill="#27c93f"/>
+  <text class="title-text" x="440" y="24" text-anchor="middle">bearing-lite · structured agent delivery lifecycle</text>
+
+  <!-- Step 1: Install -->
+  <g class="row s1">
+    <text class="mono green" x="28" y="68">$</text>
+    <text class="mono bright" x="44" y="68">pi install npm:@alphazede/bearing-lite</text>
+    <text class="mono muted" x="390" y="68">✓ skills installed (no daemon, no MCP)</text>
+  </g>
+
+  <!-- Step 2: User request -->
+  <g class="row s2">
+    <rect class="pill" x="28" y="88" width="96" height="22" fill="#1f2d3d"/>
+    <text class="tag blue" x="76" y="103" text-anchor="middle">REQUEST</text>
+    <text class="mono bright" x="138" y="103">"Use Bearing Lite to add API rate limiting without changing public responses."</text>
+  </g>
+
+  <!-- Step 3: Alignment & Plan -->
+  <g class="row s3">
+    <rect class="pill" x="28" y="132" width="96" height="22" fill="#261f3d"/>
+    <text class="tag purple" x="76" y="147" text-anchor="middle">PLAN</text>
+    <text class="mono bright" x="138" y="147">Alignment &amp; Scope → MBSE + Integration/Test → 5-artifact plan package</text>
+    <text class="mono muted" x="138" y="168">technical-plan.md · design.md · seit.json · implementation.json · dod-manifest.html</text>
+  </g>
+
+  <!-- Step 4: Owner Approval -->
+  <g class="row s4">
+    <rect class="pill" x="28" y="190" width="96" height="22" fill="#2e2414"/>
+    <text class="tag amber" x="76" y="205" text-anchor="middle">OWNER</text>
+    <text class="mono amber" x="138" y="205">✓ Approved</text>
+    <text class="mono bright" x="226" y="205">scope, exact write set (src/rate_limit.ts, test/rate_limit.test.ts), routes</text>
+  </g>
+
+  <!-- Step 5: Bounded Implementation -->
+  <g class="row s5">
+    <rect class="pill" x="28" y="234" width="96" height="22" fill="#1b2b3a"/>
+    <text class="tag blue" x="76" y="249" text-anchor="middle">IMPLEMENT</text>
+    <text class="mono bright" x="138" y="249">Test Implementer (red) → Product Implementer (green) · 2 files touched</text>
+    <text class="mono muted" x="138" y="270">deterministic checks: 14 passed, 0 failed · write-set guard: 0 out-of-scope edits</text>
+  </g>
+
+  <!-- Step 6: Independent Reviewer catches defect -->
+  <g class="row s6">
+    <rect class="pill" x="28" y="292" width="96" height="22" fill="#3a1c1e"/>
+    <text class="tag red" x="76" y="307" text-anchor="middle">REVIEWER</text>
+    <text class="mono red" x="138" y="307">✗ Defect caught:</text>
+    <text class="mono bright" x="272" y="307">burst-window reset race allows 2x requests across boundary</text>
+  </g>
+
+  <!-- Step 7: Bounded Repair -->
+  <g class="row s7">
+    <rect class="pill" x="28" y="336" width="96" height="22" fill="#2e2414"/>
+    <text class="tag amber" x="76" y="351" text-anchor="middle">REPAIR</text>
+    <text class="mono bright" x="138" y="351">1 bounded repair round · regression test added (red → green) · 15 passed</text>
+  </g>
+
+  <!-- Step 8: Evidence Complete -->
+  <g class="row s8">
+    <rect x="28" y="376" width="824" height="52" rx="8" fill="#12261e" stroke="#2ea043" stroke-width="1"/>
+    <text class="mono green" x="44" y="399" font-weight="700">✓ EVIDENCE COMPLETE · DoD Manifest ready for owner sign-off</text>
+    <text class="mono muted" x="44" y="418">Planned == Actual · Independent Review: APPROVED_AFTER_REPAIR · Gaps: 0 · Owner authority preserved</text>
+  </g>
+
+  <!-- Footer progress bar -->
+  <rect x="24" y="446" width="832" height="4" rx="2" fill="#21262d"/>
+  <rect class="prog" x="24" y="446" width="832" height="4" rx="2" fill="url(#bar)"/>
+</svg>

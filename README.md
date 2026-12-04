@@ -1,7 +1,37 @@
 # Bearing Lite
 
-[![npm](https://img.shields.io/npm/v/@alphazede/bearing-lite)](https://www.npmjs.com/package/@alphazede/bearing-lite)
+[![npm version](https://img.shields.io/npm/v/@alphazede/bearing-lite?logo=npm)](https://www.npmjs.com/package/@alphazede/bearing-lite)
+[![npm downloads](https://img.shields.io/npm/dm/@alphazede/bearing-lite?logo=npm&label=npm%20downloads)](https://www.npmjs.com/package/@alphazede/bearing-lite)
+[![GitHub stars](https://img.shields.io/github/stars/alphazede/bearing-lite?style=social)](https://github.com/alphazede/bearing-lite/stargazers)
+[![GitHub Discussions](https://img.shields.io/github/discussions/alphazede/bearing-lite?logo=github)](https://github.com/alphazede/bearing-lite/discussions)
+[![Releases](https://img.shields.io/github/v/release/alphazede/bearing-lite?label=release)](https://github.com/alphazede/bearing-lite/releases)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE-APACHE)
+
+**Structured software delivery for coding agents.**
+
+```sh
+pi install npm:@alphazede/bearing-lite
+```
+
+| | Delivery flow |
+|---|---|
+| **Before Bearing** | `agent plans → codes → declares success` |
+| **With Bearing** | `plan → owner approval → bounded implementation → independent test/review → evidence` |
+
+[**★ Star Bearing Lite**](https://github.com/alphazede/bearing-lite) · [**💬 Share which agent harness you use**](https://github.com/alphazede/bearing-lite/discussions) · [**📦 Release notes**](https://github.com/alphazede/bearing-lite/releases) · [**Install for other agents**](#install)
+
+![Bearing Lite lifecycle walkthrough](https://raw.githubusercontent.com/alphazede/bearing-lite/main/docs/assets/bearing-walkthrough.svg)
+
+<details>
+<summary><strong>Using Claude Code, Codex, Cursor, Copilot, Antigravity, or Muse Code?</strong></summary>
+
+- **Claude Code:** `claude plugin marketplace add /path/to/bearing-lite && claude plugin install bearing-lite@bearing-lite`
+- **Codex:** `node /path/to/bearing-lite/tools/prepare-codex-plugin.mjs --out /path/to/bearing-lite-codex` ([details](#plugin-with-hooks))
+- **Cursor / VS Code Copilot / Antigravity / Muse Code / DeepCode:** see [full installation instructions](#install) below.
+
+</details>
+
+---
 
 **Bearing Lite** (`@alphazede/bearing-lite`) is a skills-first [Agent
 Plugins](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json) package
@@ -57,9 +87,6 @@ Focused pages:
 - Process diagrams:
   [lifecycle context](docs/architecture/bearing-process/lifecycle-context.svg),
   [planning and implementation](docs/architecture/bearing-process/lifecycle-process-views.svg)
-
-If Bearing Lite helps keep a long agent task scoped and reviewable,
-[star the repository](https://github.com/alphazede/bearing-lite).
 
 ## Onboarding
 
@@ -439,12 +466,11 @@ Skills declare **capabilities** (reasoning depth, repository access, mutation
 tools, independence, optional vision). They never pin a model, provider API key,
 default route, or launcher. Owners and clients choose how to satisfy each role.
 
-## Contributing
+## Community and contributing
 
-Issues and carefully scoped pull requests help. See
-[CONTRIBUTING.md](CONTRIBUTING.md). Everyone is covered by the
-[Code of Conduct](CODE_OF_CONDUCT.md). Release notes and acknowledgements are
-in [docs/releases/](docs/releases/announcement.md).
+- **Using Bearing Lite?** Tell us which coding agent or harness you run in [GitHub Discussions](https://github.com/alphazede/bearing-lite/discussions), and [star the repository](https://github.com/alphazede/bearing-lite) if it keeps your agent runs bounded and reviewable.
+- **Releases:** Follow [GitHub Releases](https://github.com/alphazede/bearing-lite/releases) and [docs/releases/](docs/releases/announcement.md) for release notes and acknowledgements.
+- **Contribute:** Look for [`good first issue`](https://github.com/alphazede/bearing-lite/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/alphazede/bearing-lite/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) issues, or open an issue or scoped pull request. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Security
 
