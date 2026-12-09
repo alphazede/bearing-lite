@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- State in the live-wave reference that wave descriptor `roles` entries are keyed by the `--slice` value, so a descriptor keyed by role name no longer fails a live launch before the agent starts. ([Alphazedehq#893](https://github.com/alphazede/Alphazedehq/issues/893))
+
 ## [3.1.4](https://github.com/alphazede/bearing-lite/releases/tag/v3.1.4) - 2026-12-01
 
 - Add advisory thinking postures for existing roles and controller procedures, supporting ambitious but proportional design and implementation without changing role authority, routing or verification. ([PR #293](https://github.com/alphazede/bearing-lite/pull/293))
