@@ -25,13 +25,10 @@ and close.
 
 Each pane carries its slice ID. If the launch omits `--slice`, the pane uses
 the role key as its label. Launches preserve focus and leave existing panes
-outside the new split unchanged.
-
-Key each entry under the wave descriptor's `roles` by the value the launch
-passes as `--slice` (the slice ID), or by the role key when the launch omits
-`--slice`. The launcher finds the role's worktree and write set through that
-key, and a descriptor keyed by role name while the launch passes `--slice`
-fails before the agent starts.
+outside the new split unchanged. Key each `roles` entry in the wave descriptor
+by that same label: the slice ID, or the role key without `--slice`. The
+launcher finds the worktree and write set through it; any other key fails
+before the agent starts.
 
 ## Messages and completion
 
