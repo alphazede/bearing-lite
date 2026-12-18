@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Record live execution of all seven hooks on AGY 1.5.12 in the compatibility matrix. ([PR #305](https://github.com/alphazede/bearing-lite/pull/305))
 - State in the live-wave reference that wave descriptor `roles` entries are keyed by the `--slice` value, so a descriptor keyed by role name no longer fails a live launch before the agent starts. ([Alphazedehq#893](https://github.com/alphazede/Alphazedehq/issues/893))
 
 ## [3.1.4](https://github.com/alphazede/bearing-lite/releases/tag/v3.1.4) - 2026-12-01
