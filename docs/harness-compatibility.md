@@ -39,13 +39,16 @@ D1 gate explicitly does not cover.
 
 ## Capability matrix
 
+**Component-tested** means replay checked the adapter response. A native host
+outcome requires separate evidence.
+
 | Harness and install path | Install and discovery | Skill load and resources | Hook registration | Advisory effect | Blocking enforced | Failure handling |
 |---|---|---|---|---|---|---|
 | Codex, prepared local marketplace + `plugin marketplace add` + `plugin add` | PASS (`TC-CODEX-DISC`) | PASS (`TC-CODEX-DISC`) | PASS (`TC-CODEX-EXEC-01`, `TC-CODEX-HOOKS-01`) | PASS (`TC-CODEX-EXEC-01`, PreToolUse dispatch only) | PASS (`TC-CODEX-EXEC-01`) | PASS (`TC-CODEX-FAIL-01..03`) |
 | Claude Code, `plugin marketplace add` + `plugin install` | PASS (`TC-CLAUDE-DISC-01`) | UNVERIFIED (`TC-CLAUDE-DISC-01`, resources byte-compared; invocation UNVERIFIED) | UNVERIFIED (`TC-CLAUDE-EXEC-UNVERIFIED`) | UNVERIFIED (`TC-CLAUDE-EXEC-UNVERIFIED`) | UNVERIFIED (`TC-CLAUDE-EXEC-UNVERIFIED`) | UNVERIFIED (`TC-CLAUDE-EXEC-UNVERIFIED`) |
 | Muse Code, per-skill `skills install` | PASS (`TC-MUSE-ISC-01`) | PASS (`TC-MUSE-ISC-01`) | UNSUPPORTED (`TC-MUSE-ISC-01`) | UNSUPPORTED (`TC-MUSE-ISC-01`) | UNSUPPORTED (`TC-MUSE-ISC-01`) | UNSUPPORTED (`TC-MUSE-ISC-01`) |
 | Muse Code, portable bundle `plugins install` | PASS (`TC-MUSE-PLUG-01`) | PASS (`TC-MUSE-PLUG-01`) | UNSUPPORTED (`TC-MUSE-PLUG-01`) | UNSUPPORTED (`TC-MUSE-PLUG-01`) | UNSUPPORTED (`TC-MUSE-PLUG-01`) | UNSUPPORTED (`TC-MUSE-PLUG-01`) |
-| AGY, `plugin install` from a copied payload | PASS (`TC-AGY-DISC-01`) | PASS (`TC-AGY-DISC-01`) | PASS (`TC-AGY-DISC-01`, 7 hooks via root `hooks.json`) | UNVERIFIED natively (component replay covers SessionStart injection and quiet advisory Stop) | UNVERIFIED natively (component replay covers PreToolUse deny and Stop continuation) | UNVERIFIED natively (component replay covers malformed input) |
+| AGY, `plugin install` from a copied payload | PASS (`TC-AGY-DISC-01`) | PASS (`TC-AGY-DISC-01`) | PASS (`TC-AGY-DISC-01`). All seven hooks ran live on [AGY `1.5.12`](#agy-candidate-run-on-2026-11-19). | Component-tested (`SessionStart` injection and quiet advisory `Stop`) | Component-tested (`PreToolUse` deny and `Stop` continuation) | Component-tested (malformed input) |
 | AGY, `plugin install` from the former symlink layout | FAIL (`TC-AGY-SYMLINK-01`) | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED |
 | Cursor editor, Customize Install / local symlink | UNVERIFIED (`TC-CURSOR-UNAVAIL-01`) | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED |
 | Cursor Agent CLI, `--plugin-dir` | UNVERIFIED (`TC-CURSOR-UNAVAIL-01`) | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED |
