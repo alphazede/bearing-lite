@@ -1110,8 +1110,11 @@ function readReviewReceipt(dir, ref, push) {
 	};
 	if (
 		!ref ||
+		typeof ref !== "object" ||
+		Array.isArray(ref) ||
 		typeof ref.path !== "string" ||
 		!ref.path ||
+		typeof ref.sha256 !== "string" ||
 		!/^[0-9a-f]{64}$/.test(ref.sha256)
 	)
 		return invalid("receipt_missing");
@@ -1451,9 +1454,7 @@ function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
 				epoch !== null &&
 				!epoch.repairedSince &&
 				hasValidDigests(epoch.digests) &&
-				(epoch.candidate === undefined ||
-					review?.candidate === undefined ||
-					sameCandidate(epoch.candidate, review.candidate));
+				sameCandidate(epoch.candidate, review?.candidate);
 			if (epoch && roundRepaired) epoch.repairedSince = true;
 			if (!review) return [];
 			const isLatestRound = isLatest && roundIndex === lastRoundIndex;

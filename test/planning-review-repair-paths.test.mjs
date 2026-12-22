@@ -1139,6 +1139,61 @@ describe("#304 planning review repair paths", () => {
 			[],
 		);
 
+		// Round 1 without a usable receipt cannot lend its wave.input_digests to Round 2 without candidate match.
+		const unverifiedR1Only = `${PLAN}/unverified-r1-only.md`;
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					input_digests: [...REVIEWED, unverifiedR1Only].map((file) => ({
+						path: file,
+						sha256: sha(file),
+					})),
+					review_receipt: { path: r1WithInputs.path, sha256: "0".repeat(64) },
+					repairs: 0,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2NoInputs,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[
+				{
+					code: CODE,
+					round_number: 2,
+					missing_paths: [laterFile],
+					blocking: false,
+				},
+			],
+		);
+
+		// A malformed non-string review_receipt.sha256 never turns a draft freeze into planning_input_unreadable.
+		writeFileSync(
+			path.join(dir, "implementation.json"),
+			JSON.stringify({
+				profile_freeze: { snapshot: { reviewer_repair: { enabled: true } } },
+				journey_settings: {
+					planning_wave: {
+						review_receipt: {
+							path: "planning-review.json",
+							sha256: { toString: null },
+						},
+					},
+				},
+			}),
+		);
+		const draftMalformed = planPackage.freeze(dir, { stage: "draft" });
+		assert.equal(
+			draftMalformed.findings.some(
+				(finding) => finding.code === "planning_input_unreadable",
+			),
+			false,
+			JSON.stringify(draftMalformed),
+		);
+
 		// When a later correction exists, Round 2 of planning_wave is not latest and does not fall back.
 		assert.deepEqual(
 			freezeImpl({
