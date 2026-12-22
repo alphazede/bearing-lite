@@ -1345,18 +1345,37 @@ function checkPlanningWave(
  * authors while the frozen profile enables Reviewer repair. Advisory, because the
  * one review is spent; the receipt itself is checked with its wave.
  */
-function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
+function checkReviewRepairPaths(
+	implementation,
+	dir,
+	seit,
+	inputDigests,
+	manifestDigest,
+) {
 	const settings = implementation.journey_settings;
 	if (
 		implementation.profile_freeze?.snapshot?.reviewer_repair?.enabled !== true
 	)
 		return [];
+	const HASH64 = /^[0-9a-f]{64}$/;
 	const validDigestPath = (row) =>
 		typeof row?.path === "string" &&
 		row.path.trim().length > 0 &&
 		!row.path.includes("\0");
 	const hasValidDigests = (rows) =>
 		Array.isArray(rows) && rows.some(validDigestPath);
+	const isCandidateSnapshot = (rows, candidate) =>
+		Array.isArray(rows) &&
+		rows.length > 0 &&
+		rows.every(
+			(row) =>
+				validDigestPath(row) &&
+				typeof row.sha256 === "string" &&
+				HASH64.test(row.sha256),
+		) &&
+		new Set(rows.map((row) => row.path)).size === rows.length &&
+		sha256(rows.map((row) => row.sha256).join("\n")) ===
+			candidate?.candidate_digest;
 	const fallbackDigests = () => {
 		if (hasValidDigests(inputDigests)) return inputDigests;
 		const resolvedDir = path.resolve(dir);
@@ -1401,31 +1420,17 @@ function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
 		const extraRounds = Array.isArray(wave.owner_authorized_rounds)
 			? wave.owner_authorized_rounds
 			: [];
-		const rounds = [wave, ...extraRounds];
-		const lastRoundIndex = rounds.reduce(
-			(last, entry, idx) =>
-				entry && typeof entry === "object" && !Array.isArray(entry)
-					? idx
-					: last,
-			-1,
+		const validExtra = extraRounds.slice(
+			0,
+			Math.max(0, authorizedReviewRounds(extraRounds) - 1),
 		);
+		const rounds = [wave, ...validExtra];
 		let epoch = null;
 		return rounds.flatMap((round, roundIndex) => {
-			if (!round || typeof round !== "object" || Array.isArray(round))
-				return [];
 			const expectedRound = roundIndex + 1;
 			const roundRepaired =
 				(typeof round.repairs === "number" && round.repairs > 0) ||
 				round.repair !== undefined;
-			if (
-				roundIndex > 0 &&
-				round.round_number !== undefined &&
-				round.round_number !== expectedRound
-			) {
-				if (round.sessions !== undefined) epoch = null;
-				else if (epoch && roundRepaired) epoch.repairedSince = true;
-				return [];
-			}
 			const ownReturns = roundIndex === 0 || round.sessions !== undefined;
 			const rawReview = readReviewReceipt(dir, round.review_receipt, () => {});
 			const review =
@@ -1439,37 +1444,38 @@ function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
 					? rawReview
 					: null;
 			if (ownReturns) {
-				epoch = {
-					digests: hasValidDigests(review?.input_digests)
-						? review.input_digests
-						: hasValidDigests(round.input_digests)
-							? round.input_digests
-							: null,
-					candidate: review?.candidate,
-					repairedSince: false,
-				};
+				const candidate = review?.candidate;
+				const epochRows = isCandidateSnapshot(review?.input_digests, candidate)
+					? review.input_digests
+					: isCandidateSnapshot(round.input_digests, candidate)
+						? round.input_digests
+						: null;
+				epoch = epochRows
+					? { digests: epochRows, candidate, repairedSince: false }
+					: null;
 			}
 			const canInheritEpoch =
 				!ownReturns &&
 				epoch !== null &&
 				!epoch.repairedSince &&
-				hasValidDigests(epoch.digests) &&
 				sameCandidate(epoch.candidate, review?.candidate);
 			if (epoch && roundRepaired) epoch.repairedSince = true;
 			if (!review) return [];
-			const isLatestRound = isLatest && roundIndex === lastRoundIndex;
-			const repairedAfterReview =
-				roundRepaired ||
-				(wave.closing_candidate !== undefined &&
-					review.candidate !== undefined &&
-					!sameCandidate(review.candidate, wave.closing_candidate));
+			const isLatestRound = isLatest && roundIndex === rounds.length - 1;
+			const packageMatchesCandidate =
+				typeof manifestDigest === "string" &&
+				HASH64.test(manifestDigest) &&
+				review.candidate?.candidate_digest === manifestDigest &&
+				!roundRepaired &&
+				(wave.closing_candidate === undefined ||
+					sameCandidate(review.candidate, wave.closing_candidate));
 			const effectiveDigests = hasValidDigests(review.input_digests)
 				? review.input_digests
 				: hasValidDigests(round.input_digests)
 					? round.input_digests
 					: canInheritEpoch
 						? epoch.digests
-						: isLatestRound && !repairedAfterReview
+						: isLatestRound && packageMatchesCandidate
 							? fallbackDigests()
 							: [];
 			const missing_paths = missingRepairPaths({
@@ -1482,7 +1488,7 @@ function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
 				{
 					code: "planning_review_repair_paths_incomplete",
 					...(correctionId ? { correction_id: correctionId } : {}),
-					...(extraRounds.length ? { round_number: expectedRound } : {}),
+					...(validExtra.length ? { round_number: expectedRound } : {}),
 					missing_paths,
 					blocking: false,
 				},
@@ -2275,6 +2281,7 @@ function freeze(dir, { stage = "final" } = {}) {
 							dir,
 							seit,
 							digests.input_digests,
+							digests.manifest_digest,
 						),
 						...checkBoundaryContract(implementation, seit),
 						...checkSerialChains(implementation),
