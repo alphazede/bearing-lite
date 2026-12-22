@@ -25,6 +25,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import storage from "../hooks/evidence-storage.cjs";
 
@@ -32,6 +33,7 @@ const {
 	RECORDS_DIR,
 	checkRecordDir,
 	crossesLink,
+	hasIntactReplacement,
 	measure,
 	outputPath,
 	readOutputs,
@@ -125,7 +127,7 @@ function writeRecordAtomically(dir, recordName, entry) {
 }
 
 function record(root, { slice, output, path: given }) {
-	if (!slice || !output || !given)
+	if (!slice?.trim() || !output?.trim() || !given?.trim())
 		throw new Error("record needs --slice, --output and --path");
 	const rel = outputPath(given);
 	const target = assertContainedTarget(root, rel);
@@ -177,7 +179,13 @@ function refusal(root, entry) {
 	return null;
 }
 
-function cleanOne(root, dir, entry, dryRun) {
+function restoreQuarantined(stagingPath, targetPath) {
+	if (lstatSync(targetPath, { throwIfNoEntry: false })) return false;
+	renameSync(stagingPath, targetPath);
+	return true;
+}
+
+function cleanOne(root, dir, entry, dryRun, options = {}) {
 	const base = { path: entry.path, slice: entry.slice, output: entry.output };
 	try {
 		const reason = refusal(root, entry);
@@ -193,17 +201,35 @@ function cleanOne(root, dir, entry, dryRun) {
 		renameSync(entry.abs, stagingPath);
 		let quarantined = true;
 		try {
+			options.afterQuarantine?.(entry, stagingPath);
 			const stagedStat = lstatSync(stagingPath);
 			if (stagedStat.isSymbolicLink()) {
-				renameSync(stagingPath, entry.abs);
+				const restored = restoreQuarantined(stagingPath, entry.abs);
 				quarantined = false;
-				return { ...base, action: "refused", reason: "symlink" };
+				return {
+					...base,
+					action: "refused",
+					reason: restored ? "symlink" : "restore_blocked",
+				};
 			}
 			const measured = measure(stagingPath);
 			if (measured.sha256 !== entry.sha256) {
-				renameSync(stagingPath, entry.abs);
+				const restored = restoreQuarantined(stagingPath, entry.abs);
 				quarantined = false;
-				return { ...base, action: "refused", reason: "changed_since_recorded" };
+				return {
+					...base,
+					action: "refused",
+					reason: restored ? "changed_since_recorded" : "restore_blocked",
+				};
+			}
+			if (!hasIntactReplacement(root, entry)) {
+				const restored = restoreQuarantined(stagingPath, entry.abs);
+				quarantined = false;
+				return {
+					...base,
+					action: "refused",
+					reason: restored ? "replacement_unavailable" : "restore_blocked",
+				};
 			}
 			rmSync(stagingPath, { recursive: true });
 			quarantined = false;
@@ -214,7 +240,7 @@ function cleanOne(root, dir, entry, dryRun) {
 		} catch (error) {
 			if (quarantined) {
 				try {
-					renameSync(stagingPath, entry.abs);
+					restoreQuarantined(stagingPath, entry.abs);
 				} catch {
 					// If restore fails, surface the original error below.
 				}
@@ -226,11 +252,11 @@ function cleanOne(root, dir, entry, dryRun) {
 	}
 }
 
-function clean(root, dryRun) {
+function clean(root, dryRun, options = {}) {
 	return withLock(root, false, (dir) => {
 		if (!dir) return { build_root: root, results: [], reclaimed_bytes: 0 };
 		const results = supersededOutputs(root).map((entry) =>
-			cleanOne(root, dir, entry, dryRun),
+			cleanOne(root, dir, entry, dryRun, options),
 		);
 		return {
 			build_root: root,
@@ -264,9 +290,16 @@ function main() {
 	return report;
 }
 
-try {
-	process.stdout.write(`${JSON.stringify(main(), null, 2)}\n`);
-} catch (error) {
-	process.stderr.write(`build-outputs: ${error.message}\n${USAGE}`);
-	process.exitCode = 2;
+export { clean, record };
+
+if (
+	process.argv[1] &&
+	path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+	try {
+		process.stdout.write(`${JSON.stringify(main(), null, 2)}\n`);
+	} catch (error) {
+		process.stderr.write(`build-outputs: ${error.message}\n${USAGE}`);
+		process.exitCode = 2;
+	}
 }

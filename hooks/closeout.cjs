@@ -19,6 +19,7 @@ const { evaluatePlanningReview, repoRoot } = require("./planning-review.cjs");
 const { evaluateScribeCoverage } = require("./scribe-coverage.cjs");
 const {
 	checkEvidence,
+	hasStrandedCleanupState,
 	resolveBuildRoot,
 	supersededOutputs,
 } = require("./evidence-storage.cjs");
@@ -335,9 +336,17 @@ function storageIssues(input) {
 		try {
 			const root = resolveBuildRoot(input.build_root);
 			if (
-				evidenceDirs.some((ev) => root === ev || root.startsWith(ev + path.sep))
+				evidenceDirs.some(
+					(ev) =>
+						root === ev ||
+						root.startsWith(ev + path.sep) ||
+						ev.startsWith(root + path.sep),
+				)
 			) {
 				issues.blockers.push("build_root_inside_evidence");
+			}
+			if (hasStrandedCleanupState(root)) {
+				issues.blockers.push("stranded_cleanup_state");
 			}
 			const left = supersededOutputs(root);
 			if (left.length)
