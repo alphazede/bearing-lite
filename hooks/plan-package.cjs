@@ -1481,14 +1481,18 @@ function checkReviewRepairPaths(
 				: isLatestRound && packageMatchesCandidate
 					? fallbackDigests(review.candidate)
 					: [];
-			const roundDeclared = hasValidDigests(round.input_digests)
-				? round.input_digests
-				: [];
-			const effectiveDigests = hasValidDigests(review.input_digests)
+			const effectiveDigests = isCandidateSnapshot(
+				review.input_digests,
+				review.candidate,
+			)
 				? review.input_digests
 				: verifiedSnapshot.length
-					? [...verifiedSnapshot, ...roundDeclared]
-					: roundDeclared;
+					? verifiedSnapshot
+					: hasValidDigests(review.input_digests)
+						? review.input_digests
+						: hasValidDigests(round.input_digests)
+							? round.input_digests
+							: [];
 			const missing_paths = missingRepairPaths({
 				...review,
 				input_digests: effectiveDigests,

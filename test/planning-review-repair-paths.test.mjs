@@ -1509,6 +1509,75 @@ describe("#304 planning review repair paths", () => {
 			],
 		);
 
+		// A partial receipt input_digests cannot shadow a verified inherited or package snapshot, and a stale round.input_digests does not expand a verified snapshot.
+		const r3PartialReceiptOnB = writeReceipt("r3-partial-receipt-b.json", {
+			...reviewWithoutInputs,
+			candidate: r2Candidate,
+			round_number: 3,
+			completed_rounds: 3,
+			input_digests: [r2Digests[1]],
+			repair_paths: [r2Scope[1]],
+		});
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1WithInputs,
+					repairs: 1,
+					repair: {
+						from_candidate: c1,
+						to_candidate: r2Candidate,
+						deterministic_gate: "PASS",
+					},
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2PinnedB,
+							repairs: 0,
+						},
+						{
+							round_number: 3,
+							owner_decision: "OD-3",
+							review_receipt: r3PartialReceiptOnB,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[
+				{
+					code: CODE,
+					round_number: 3,
+					missing_paths: [r2Scope[0]],
+					blocking: false,
+				},
+			],
+		);
+		const r2CompleteScope = writeReceipt("r2-complete-scope.json", {
+			...reviewWithoutInputs,
+			round_number: 2,
+			completed_rounds: 2,
+			repair_paths: [...REVIEWED, laterFile],
+		});
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1NoInputs,
+					repairs: 0,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							input_digests: [{ path: `${PLAN}/stale-declared.md` }],
+							review_receipt: r2CompleteScope,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[],
+		);
+
 		// When a later correction exists, Round 2 of planning_wave is not latest and does not fall back.
 		assert.deepEqual(
 			freezeImpl({
