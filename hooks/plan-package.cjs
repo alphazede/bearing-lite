@@ -1376,20 +1376,23 @@ function checkReviewRepairPaths(
 		new Set(rows.map((row) => row.path)).size === rows.length &&
 		sha256(rows.map((row) => row.sha256).join("\n")) ===
 			candidate?.candidate_digest;
-	const fallbackDigests = () => {
+	const fallbackDigests = (candidate) => {
 		if (hasValidDigests(inputDigests)) return inputDigests;
 		const resolvedDir = path.resolve(dir);
 		const root = repoRoot(resolvedDir);
 		const inputs = planningInputs(seit, implementation).filter(validDigestPath);
-		if (seit || fs.existsSync(path.join(resolvedDir, "seit.json"))) {
-			inputs.push({
-				path: path
-					.relative(root, path.join(resolvedDir, "seit.json"))
-					.split(path.sep)
-					.join("/"),
-			});
+		const seitPath = path.join(resolvedDir, "seit.json");
+		if (fs.existsSync(seitPath)) {
+			try {
+				inputs.push({
+					path: path.relative(root, seitPath).split(path.sep).join("/"),
+					sha256: sha256(withRegularFile(seitPath, fs.readFileSync)),
+				});
+			} catch {
+				return [];
+			}
 		}
-		return inputs;
+		return isCandidateSnapshot(inputs, candidate) ? inputs : [];
 	};
 	const corrections = settings?.planning_corrections;
 	const waveEntries = [
@@ -1447,9 +1450,7 @@ function checkReviewRepairPaths(
 				const candidate = review?.candidate;
 				const epochRows = isCandidateSnapshot(review?.input_digests, candidate)
 					? review.input_digests
-					: isCandidateSnapshot(round.input_digests, candidate)
-						? round.input_digests
-						: null;
+					: null;
 				epoch = epochRows
 					? { digests: epochRows, candidate, repairedSince: false }
 					: null;
@@ -1476,7 +1477,7 @@ function checkReviewRepairPaths(
 					: canInheritEpoch
 						? epoch.digests
 						: isLatestRound && packageMatchesCandidate
-							? fallbackDigests()
+							? fallbackDigests(review.candidate)
 							: [];
 			const missing_paths = missingRepairPaths({
 				...review,
