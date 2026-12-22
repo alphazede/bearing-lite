@@ -710,6 +710,11 @@ describe("#304 planning review repair paths", () => {
 		);
 
 		// Malformed owner_authorized_rounds entries do not crash and still check valid rounds.
+		const r3Bad = writeReceipt("planning-review-3-bad.json", {
+			...incompleteReview,
+			round_number: 3,
+			completed_rounds: 3,
+		});
 		assert.deepEqual(
 			freezeImpl({
 				planning_wave: {
@@ -719,7 +724,7 @@ describe("#304 planning review repair paths", () => {
 						{
 							round_number: 3,
 							owner_decision: "OD-3",
-							review_receipt: r2Bad,
+							review_receipt: r3Bad,
 							repairs: 0,
 						},
 					],
@@ -734,9 +739,65 @@ describe("#304 planning review repair paths", () => {
 				},
 			],
 		);
+
+		// Rejected receipts (digest mismatch, round mismatch, correction_id mismatch) emit no advisory.
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: { path: r1Bad.path, sha256: "0".repeat(64) },
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: { path: r2Bad.path, sha256: "f".repeat(64) },
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[],
+		);
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1Good,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r3Bad,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[],
+		);
+		const wrongCorrReceipt = writeReceipt("planning-review-wrong-corr.json", {
+			...incompleteReview,
+			correction_id: "other-corr",
+		});
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: { review_receipt: wrongCorrReceipt },
+			}),
+			[],
+		);
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: { review_receipt: r1Good },
+				planning_corrections: [
+					{
+						correction_id: "c1",
+						review_receipt: wrongCorrReceipt,
+					},
+				],
+			}),
+			[],
+		);
 	});
 
-	it("scopes package-input fallback to the latest authorized round of the latest wave", (t) => {
+	it("scopes package-input fallback and epoch inheritance across authorized rounds", (t) => {
 		const root = checkout(t);
 		const dir = path.join(root, PLAN);
 		const laterFile = `${PLAN}/later-added.md`;
@@ -810,6 +871,59 @@ describe("#304 planning review repair paths", () => {
 			],
 		);
 
+		// A trailing malformed null row does not steal fallback eligibility from Round 2.
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1NoInputs,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2NoInputs,
+							repairs: 0,
+						},
+						null,
+					],
+				},
+			}),
+			[
+				{
+					code: CODE,
+					round_number: 2,
+					missing_paths: [laterFile],
+					blocking: false,
+				},
+			],
+		);
+
+		// A round repaired after review does not fall back to post-repair package inputs.
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1NoInputs,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2NoInputs,
+							repairs: 1,
+							repair: {
+								from_candidate: reviewWithoutInputs.candidate,
+								to_candidate: {
+									candidate_ref: "plan",
+									candidate_revision: "r2",
+									candidate_digest: "d2",
+								},
+								deterministic_gate: "PASS",
+							},
+						},
+					],
+				},
+			}),
+			[],
+		);
+
 		// When Round 2 resubmits sessions, it does not fall back to stale Round-1 wave.input_digests.
 		assert.deepEqual(
 			freezeImpl({
@@ -835,6 +949,57 @@ describe("#304 planning review repair paths", () => {
 					code: CODE,
 					round_number: 2,
 					missing_paths: [laterFile],
+					blocking: false,
+				},
+			],
+		);
+
+		// Round 3 without sessions inherits Round 2's resubmitted inputs rather than Round 1's wave.input_digests.
+		const r1OnlyFile = `${PLAN}/retired-after-r1.md`;
+		const r2Scope = REVIEWED.slice(0, 2);
+		const r2WithResubmitInputs = writeReceipt("r2-resubmit.json", {
+			...reviewWithoutInputs,
+			round_number: 2,
+			completed_rounds: 2,
+			input_digests: r2Scope.map((file) => ({ path: file, sha256: sha(file) })),
+			repair_paths: r2Scope,
+		});
+		const r3Inheriting = writeReceipt("r3-inherit.json", {
+			...reviewWithoutInputs,
+			round_number: 3,
+			completed_rounds: 3,
+			repair_paths: r2Scope,
+		});
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					input_digests: [...r2Scope, r1OnlyFile].map((file) => ({
+						path: file,
+						sha256: sha(file),
+					})),
+					review_receipt: r1NoInputs,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							sessions: [{ session: "mbse", verdict: "READY" }],
+							review_receipt: r2WithResubmitInputs,
+							repairs: 0,
+						},
+						{
+							round_number: 3,
+							owner_decision: "OD-3",
+							review_receipt: r3Inheriting,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[
+				{
+					code: CODE,
+					round_number: 1,
+					missing_paths: [r1OnlyFile],
 					blocking: false,
 				},
 			],

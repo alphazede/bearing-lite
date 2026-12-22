@@ -1373,55 +1373,91 @@ function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
 	const waves = [
 		settings?.planning_wave,
 		...(Array.isArray(corrections) ? corrections : []),
-	].filter((wave) => wave != null);
+	].filter((wave) => wave && typeof wave === "object" && !Array.isArray(wave));
 	return waves.flatMap((wave, index) => {
+		if (wave.review_requested === false) return [];
 		const isLatest = index === waves.length - 1;
-		const extraRounds = Array.isArray(wave?.owner_authorized_rounds)
+		const correctionId =
+			typeof wave.correction_id === "string" &&
+			wave.correction_id.trim().length > 0
+				? wave.correction_id
+				: null;
+		const extraRounds = Array.isArray(wave.owner_authorized_rounds)
 			? wave.owner_authorized_rounds
 			: [];
 		const rounds = [wave, ...extraRounds];
+		const lastRoundIndex = rounds.reduce(
+			(last, entry, idx) =>
+				entry && typeof entry === "object" && !Array.isArray(entry)
+					? idx
+					: last,
+			-1,
+		);
+		let epochDigests = null;
 		return rounds.flatMap((round, roundIndex) => {
 			if (!round || typeof round !== "object" || Array.isArray(round))
 				return [];
-			const isLatestRound = isLatest && roundIndex === rounds.length - 1;
-			const receipt = round.review_receipt?.path;
-			if (typeof receipt !== "string") return [];
-			try {
-				const review = withContainedFile(fs.realpathSync(dir), receipt, (fd) =>
-					JSON.parse(fs.readFileSync(fd, "utf8")),
-				);
-				if (!review || typeof review !== "object" || Array.isArray(review))
-					return [];
-				const effectiveDigests = hasValidDigests(review.input_digests)
-					? review.input_digests
-					: hasValidDigests(round.input_digests)
-						? round.input_digests
-						: round.sessions === undefined &&
-								hasValidDigests(wave.input_digests)
-							? wave.input_digests
-							: isLatestRound
-								? fallbackDigests()
-								: [];
-				const missing_paths = missingRepairPaths({
-					...review,
-					input_digests: effectiveDigests,
-					plan_dir: dir,
-				});
-				if (!missing_paths.length) return [];
-				return [
-					{
-						code: "planning_review_repair_paths_incomplete",
-						...(wave.correction_id
-							? { correction_id: wave.correction_id }
-							: {}),
-						...(extraRounds.length ? { round_number: roundIndex + 1 } : {}),
-						missing_paths,
-						blocking: false,
-					},
-				];
-			} catch {
+			const expectedRound = roundIndex + 1;
+			if (
+				roundIndex > 0 &&
+				round.round_number !== undefined &&
+				round.round_number !== expectedRound
+			) {
 				return [];
 			}
+			const ownReturns = roundIndex === 0 || round.sessions !== undefined;
+			const rawReview = readReviewReceipt(dir, round.review_receipt, () => {});
+			const review =
+				rawReview &&
+				typeof rawReview === "object" &&
+				!Array.isArray(rawReview) &&
+				(rawReview.round_number === undefined ||
+					rawReview.round_number === expectedRound) &&
+				(correctionId === null
+					? rawReview.correction_id === undefined
+					: rawReview.correction_id === undefined ||
+						rawReview.correction_id === correctionId)
+					? rawReview
+					: null;
+			if (ownReturns) {
+				epochDigests = hasValidDigests(round.input_digests)
+					? round.input_digests
+					: hasValidDigests(review?.input_digests)
+						? review.input_digests
+						: null;
+			}
+			if (!review) return [];
+			const isLatestRound = isLatest && roundIndex === lastRoundIndex;
+			const repairedAfterReview =
+				(typeof round.repairs === "number" && round.repairs > 0) ||
+				round.repair !== undefined ||
+				(wave.closing_candidate !== undefined &&
+					review.candidate !== undefined &&
+					!sameCandidate(review.candidate, wave.closing_candidate));
+			const effectiveDigests = hasValidDigests(review.input_digests)
+				? review.input_digests
+				: hasValidDigests(round.input_digests)
+					? round.input_digests
+					: !ownReturns && hasValidDigests(epochDigests)
+						? epochDigests
+						: isLatestRound && !repairedAfterReview
+							? fallbackDigests()
+							: [];
+			const missing_paths = missingRepairPaths({
+				...review,
+				input_digests: effectiveDigests,
+				plan_dir: dir,
+			});
+			if (!missing_paths.length) return [];
+			return [
+				{
+					code: "planning_review_repair_paths_incomplete",
+					...(correctionId ? { correction_id: correctionId } : {}),
+					...(extraRounds.length ? { round_number: expectedRound } : {}),
+					missing_paths,
+					blocking: false,
+				},
+			];
 		});
 	});
 }
