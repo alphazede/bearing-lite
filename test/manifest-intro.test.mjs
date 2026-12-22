@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import closeout from "../hooks/closeout.cjs";
 import planPackage from "../hooks/plan-package.cjs";
 
 const { checkManifestIntro } = planPackage;
@@ -186,5 +187,82 @@ describe("#277 DoD Manifest intro", () => {
 			read("skills/planning-and-design/SKILL.md").replace(/\s+/g, " "),
 			/`references\/artifact-grammar\.md#dod-manifest-intro`/,
 		);
+	});
+
+	it("allows closeout handoff when final freeze PASS receipt has only advisory findings", () => {
+		const result = closeout.evaluate({
+			mode: "handoff",
+			final_freeze_receipt: {
+				stage: "final",
+				outcome: "PASS",
+				manifest_digest: "a".repeat(64),
+				findings: unclear("kind_of_work"),
+				exit_code: 0,
+			},
+			manifest_delivery: {
+				path: "plan-dod-manifest.html",
+				sha256: "b".repeat(64),
+				opened_in: "Chrome",
+				delivered_at: "2026-12-21T00:00:00Z",
+			},
+		});
+		assert.equal(result.outcome, "ADVISE");
+		assert.equal(result.reason, "handoff_complete");
+	});
+
+	it("still refuses closeout handoff when final freeze PASS receipt has blocking or non-object findings", () => {
+		for (const [label, findings] of [
+			[
+				"finding omitting blocking",
+				[{ code: "manifest_intro_unclear", missing: ["kind_of_work"] }],
+			],
+			[
+				"finding with blocking: true",
+				[
+					{
+						code: "manifest_intro_unclear",
+						missing: ["kind_of_work"],
+						blocking: true,
+					},
+				],
+			],
+			[
+				"mixed advisory and blocking findings",
+				[
+					{
+						code: "manifest_intro_unclear",
+						missing: ["kind_of_work"],
+						blocking: false,
+					},
+					{ code: "other_issue", blocking: true },
+				],
+			],
+			["non-object string finding", ["manifest_intro_unclear"]],
+			["null finding", [null]],
+			["array finding", [[]]],
+		]) {
+			const result = closeout.evaluate({
+				mode: "handoff",
+				final_freeze_receipt: {
+					stage: "final",
+					outcome: "PASS",
+					manifest_digest: "a".repeat(64),
+					findings,
+					exit_code: 0,
+				},
+				manifest_delivery: {
+					path: "plan-dod-manifest.html",
+					sha256: "b".repeat(64),
+					opened_in: "Chrome",
+					delivered_at: "2026-12-21T00:00:00Z",
+				},
+			});
+			assert.equal(result.outcome, "REROUTE", label);
+			assert.equal(
+				result.reason,
+				"handoff_refused:final_freeze_receipt_invalid",
+				label,
+			);
+		}
 	});
 });
