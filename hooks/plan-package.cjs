@@ -1341,8 +1341,9 @@ function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
 	const waves = [
 		settings?.planning_wave,
 		...(Array.isArray(corrections) ? corrections : []),
-	];
-	return waves.flatMap((wave) => {
+	].filter((wave) => wave != null);
+	return waves.flatMap((wave, index) => {
+		const isLatest = index === waves.length - 1;
 		const receipt = wave?.review_receipt?.path;
 		if (typeof receipt !== "string") return [];
 		try {
@@ -1353,7 +1354,9 @@ function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
 				? review.input_digests
 				: hasValidDigests(wave.input_digests)
 					? wave.input_digests
-					: fallbackDigests();
+					: isLatest
+						? fallbackDigests()
+						: [];
 			const missing_paths = missingRepairPaths({
 				...review,
 				input_digests: effectiveDigests,

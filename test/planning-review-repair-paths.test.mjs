@@ -416,6 +416,98 @@ describe("#304 planning review repair paths", () => {
 		);
 	});
 
+	it("does not fall back to current package inputs for a historical wave when a later correction exists", (t) => {
+		const root = checkout(t);
+		const dir = path.join(root, PLAN);
+		const laterFile = `${PLAN}/later-added.md`;
+		for (const rel of [...REVIEWED.slice(0, -1), laterFile]) {
+			writeFileSync(path.join(root, rel), rel);
+		}
+		writeFileSync(
+			path.join(dir, "seit.json"),
+			JSON.stringify({
+				source_baseline: {
+					planning_inputs: [...REVIEWED.slice(0, -1), laterFile].map(
+						(file) => ({
+							path: file,
+							sha256: sha(file),
+						}),
+					),
+				},
+			}),
+		);
+		const {
+			reviewer_repair: _rr,
+			input_digests: _id,
+			...reviewWithoutInputs
+		} = packet(root, {
+			repair_paths: [...REVIEWED],
+		});
+		const waveReceiptBytes = JSON.stringify(reviewWithoutInputs);
+		writeFileSync(path.join(dir, "planning-review.json"), waveReceiptBytes);
+		// Earlier planning_wave omits input_digests while a later unreviewed correction exists.
+		writeFileSync(
+			path.join(dir, "implementation.json"),
+			JSON.stringify({
+				profile_freeze: { snapshot: { reviewer_repair: { enabled: true } } },
+				journey_settings: {
+					planning_wave: {
+						review_receipt: {
+							path: "planning-review.json",
+							sha256: sha(waveReceiptBytes),
+						},
+					},
+					planning_corrections: [{ correction_id: "c1" }],
+				},
+			}),
+		);
+		assert.deepEqual(
+			planPackage
+				.freeze(dir)
+				.findings.filter((finding) => finding.code === CODE),
+			[],
+		);
+		// When the latest correction has a receipt omitting input_digests, only the latest wave falls back to current package inputs.
+		const corrReceiptBytes = JSON.stringify(reviewWithoutInputs);
+		writeFileSync(path.join(dir, "planning-review-c1.json"), corrReceiptBytes);
+		writeFileSync(
+			path.join(dir, "implementation.json"),
+			JSON.stringify({
+				profile_freeze: { snapshot: { reviewer_repair: { enabled: true } } },
+				journey_settings: {
+					planning_wave: {
+						review_receipt: {
+							path: "planning-review.json",
+							sha256: sha(waveReceiptBytes),
+						},
+					},
+					planning_corrections: [
+						{
+							correction_id: "c1",
+							review_receipt: {
+								path: "planning-review-c1.json",
+								sha256: sha(corrReceiptBytes),
+							},
+						},
+					],
+				},
+			}),
+		);
+		assert.deepEqual(
+			planPackage
+				.freeze(dir)
+				.findings.filter((finding) => finding.code === CODE),
+			[
+				{
+					code: CODE,
+					correction_id: "c1",
+					missing_paths: [laterFile],
+					blocking: false,
+				},
+			],
+		);
+	});
+
 	it("states one precedence rule wherever review findings are routed", () => {
 		const flat = (rel) =>
 			readFileSync(path.join(ROOT, rel), "utf8").replace(/\s+/g, " ");
