@@ -143,7 +143,10 @@ function finalFreezeReceiptIssue(receipt) {
 		typeof receipt.manifest_digest === "string" &&
 		/^[0-9a-f]{64}$/i.test(receipt.manifest_digest) &&
 		(receipt.findings === undefined ||
-			(Array.isArray(receipt.findings) && receipt.findings.length === 0)) &&
+			(Array.isArray(receipt.findings) &&
+				receipt.findings.every(
+					(finding) => isPlainObject(finding) && finding.blocking === false,
+				))) &&
 		(receipt.exit_code === undefined || receipt.exit_code === 0);
 	return valid ? null : "invalid";
 }
