@@ -45,6 +45,9 @@ The assigned parent controller dispatches review at the frozen boundary. The Imp
    is true) and the packet does not forbid it, aggregate all validated in-scope findings
    and fix what you find in the same session, within the packet's paths, without requiring
    a `repair_transition` control record, eight named fields, or a controller round-trip.
+   This holds for planning reviews too. With Reviewer repair enabled, the Reviewer repairs every
+   validated review finding, including in specialist-owned artifacts; never leave one for
+   its author. If the packet's paths omit a reviewed artifact, return that gap before repairing.
    Protected planning-artifact writes while `.bearing-round.lock` is active remain governed
    by `repair_transition` in `.bearing-round.lock` (`references/repair-transition.md`).
    When `reviewer_repair.enabled` is absent or false, or the packet forbids repair, do not

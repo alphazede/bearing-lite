@@ -36,6 +36,42 @@ function manifestGenerated(input) {
 
 const nonempty = (value) =>
 	typeof value === "string" && value.trim().length > 0;
+
+/**
+ * #304: with Reviewer repair enabled the Reviewer repairs findings in every
+ * reviewed artifact, whoever wrote it. Returns the reviewed paths that the
+ * packet's repair_paths leave out. Paths are checkout-relative; a trailing slash
+ * covers a directory. Only a source outside the plan directory may be held
+ * read-only, in repair_exclusions with a reason.
+ */
+function missingRepairPaths(input) {
+	const rows = (value) => (Array.isArray(value) ? value : []);
+	const clean = (paths) =>
+		paths.filter(nonempty).map((file) => path.posix.normalize(file.trim()));
+	const covers = clean(rows(input.repair_paths));
+	const plan = path.resolve(String(input.plan_dir ?? ""));
+	const root = repoRoot(plan);
+	const held = clean(
+		rows(input.repair_exclusions)
+			.filter((row) => nonempty(row?.reason))
+			.map((row) => row.path),
+	).filter((file) => !path.resolve(root, file).startsWith(plan + path.sep));
+	const reviewed = clean([
+		...rows(input.input_digests).map((row) => row?.path),
+		...rows(input.review_paths),
+		input.requirement_register,
+	]);
+	return [...new Set(reviewed)]
+		.filter(
+			(file) =>
+				!held.includes(file) &&
+				!covers.some(
+					(entry) =>
+						entry === file || (entry.endsWith("/") && file.startsWith(entry)),
+				),
+		)
+		.sort();
+}
 const sha256Bytes = (data) =>
 	crypto.createHash("sha256").update(data).digest("hex");
 
@@ -633,6 +669,19 @@ function evaluatePlanningReview(input, { historical = false } = {}) {
 			reason: "slot_binding_invalid",
 		};
 	}
+	// #304: checked before the review runs; a finished review is never reopened.
+	if (
+		input.reviewer_repair?.enabled === true &&
+		!(input.completed_rounds >= input.round_number)
+	) {
+		const missing_paths = missingRepairPaths(input);
+		if (missing_paths.length)
+			return {
+				outcome: "NEEDS_MORE_EVIDENCE",
+				reason: "repair_paths_incomplete",
+				missing_paths,
+			};
+	}
 	if (slots.some((slot) => slot.exhausted === true)) {
 		return {
 			outcome: POLICY.slot_exhaustion_outcome,
@@ -722,6 +771,7 @@ module.exports = {
 	POLICY,
 	authorizedReviewRounds,
 	evaluatePlanningReview,
+	missingRepairPaths,
 	planningSessionsVerdict,
 	repoRoot,
 	sameCandidate,

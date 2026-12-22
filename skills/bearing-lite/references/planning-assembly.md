@@ -141,7 +141,8 @@ This is the default dependency order, not a requirement to enable every role:
 4. **Requested planning review:** after the complete final plan/design and assembly,
    run the profile-enabled Reviewer only when the owner requested review at this
    boundary. Review the exact stable package; address findings only within the
-   authorized repair allowance and rerun affected deterministic checks.
+   authorized repair allowance and rerun affected deterministic checks. Follow
+   [who repairs review findings](#who-repairs-planning-review-findings).
    Otherwise record planning review as not requested; do not add a reviewer.
 5. **Owner confirmation and handoff:** clear any
    `manifest_model_view_unrendered` draft finding first, so the owner sees
@@ -229,8 +230,30 @@ zero author-known relaunch budget (`0` relaunches): never relaunch a returned
 specialist for author-known fixes. During assembly, the Planning Orchestrator
 may apply purely mechanical ID and hash binding fixes itself, recording each edit
 in an edit record, while any change of meaning returns to the owning author
-under an authorized return rather than silent rewrite. Only end-of-planning
-review findings on specialist-owned content return to that author as a named delta.
+under an authorized return rather than silent rewrite.
+
+### Who repairs planning review findings
+
+With Reviewer repair enabled (`reviewer_repair.enabled`), the Reviewer repairs
+every validated planning review finding, including in specialist-owned artifacts,
+in its one aggregated repair and in the same live session. This overrides every
+author-routing rule on this page: never relaunch a planning author to apply
+review findings. A finding that needs an owner decision returns
+`OWNER_DECISION_REQUIRED`.
+
+In the review packet, set `reviewer_repair` from the frozen profile and list in
+`repair_paths` every artifact under review: the plan, the design, the
+requirements, the placement receipt, the model views and `seit.json`. Name any
+reviewed file that the candidate digest does not bind in `review_paths`. A
+source outside the plan directory that nobody may edit, such as a published
+standard, goes in `repair_exclusions[]` with its `path` and `reason`.
+`evaluatePlanningReview()` keeps the review closed with
+`repair_paths_incomplete` and names the `missing_paths`. While
+`.bearing-round.lock` is active, the `repair_transition` write set lists the
+same plan artifacts.
+
+With Reviewer repair disabled, end-of-planning review findings on
+specialist-owned content return to that author as a named delta.
 
 ### One closing return (authorized return)
 

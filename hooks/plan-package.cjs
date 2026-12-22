@@ -44,6 +44,7 @@ const {
 	planningSessionsVerdict,
 	authorizedReviewRounds,
 	evaluatePlanningReview,
+	missingRepairPaths,
 	repoRoot,
 	sameCandidate,
 } = require("./planning-review.cjs");
@@ -1305,6 +1306,45 @@ function checkPlanningWave(
 }
 
 /**
+ * #304: names reviewed artifacts that a finished review's packet left for their
+ * authors while the frozen profile enables Reviewer repair. Advisory, because the
+ * one review is spent; the receipt itself is checked with its wave.
+ */
+function checkReviewRepairPaths(implementation, dir) {
+	const settings = implementation.journey_settings;
+	if (
+		implementation.profile_freeze?.snapshot?.reviewer_repair?.enabled !== true
+	)
+		return [];
+	const corrections = settings?.planning_corrections;
+	const waves = [
+		settings?.planning_wave,
+		...(Array.isArray(corrections) ? corrections : []),
+	];
+	return waves.flatMap((wave) => {
+		const receipt = wave?.review_receipt?.path;
+		if (typeof receipt !== "string") return [];
+		try {
+			const review = withContainedFile(fs.realpathSync(dir), receipt, (fd) =>
+				JSON.parse(fs.readFileSync(fd, "utf8")),
+			);
+			const missing_paths = missingRepairPaths({ ...review, plan_dir: dir });
+			if (!missing_paths.length) return [];
+			return [
+				{
+					code: "planning_review_repair_paths_incomplete",
+					...(wave.correction_id ? { correction_id: wave.correction_id } : {}),
+					missing_paths,
+					blocking: false,
+				},
+			];
+		} catch {
+			return [];
+		}
+	});
+}
+
+/**
  * #155: Integration and Test's Boundary/Data-Flow Contract,
  * copied into implementation.json from design.md and the System Catalog (no
  * sixth artifact). Either a not-applicable rationale, or flows with owned
@@ -2083,6 +2123,7 @@ function freeze(dir, { stage = "final" } = {}) {
 						...(stage === "final"
 							? checkFinalRegister(dir, seit, implementation, digests)
 							: []),
+						...checkReviewRepairPaths(implementation, dir),
 						...checkBoundaryContract(implementation, seit),
 						...checkSerialChains(implementation),
 						...checkLiveWaveProfile(implementation),
