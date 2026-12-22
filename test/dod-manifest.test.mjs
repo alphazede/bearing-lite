@@ -682,9 +682,33 @@ describe("S3 DoD Manifest template, schema, and renderer", () => {
 			JSON.stringify(malformedArrayWithSupplement),
 		);
 
+		delete doc.dod_manifest.closeout;
+
+		// Malformed primary model.view must not fall through to model.views.
+		model.view = [];
+		model.views = [svgView];
+		model.digest = `sha256:${sha256Hex(Buffer.from(SAFE_SVG))}`;
+		writeFixture(dir, doc);
+		assert.throws(
+			() => renderDodManifest(doc, { assetRoot: dir }),
+			(err) => err.code === "MISSING_VIEW",
+		);
+		const malformedViewWithViews = planPackage.freeze(dir);
+		assert.equal(
+			malformedViewWithViews.outcome,
+			"FAIL",
+			JSON.stringify(malformedViewWithViews),
+		);
+		assert.ok(
+			malformedViewWithViews.findings.some(
+				(f) => f.code === "manifest_model_view_missing" && f.id === model.id,
+			),
+			JSON.stringify(malformedViewWithViews),
+		);
+		delete model.views;
+
 		model.view = view;
 		model.digest = digest;
-		delete doc.dod_manifest.closeout;
 
 		const schema = JSON.parse(readFileSync(SCHEMA, "utf8"));
 		assert.ok(
