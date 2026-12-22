@@ -128,6 +128,33 @@ describe("issue #271 documented Mermaid-to-SVG path", () => {
 		assert.match(skill, /<plugin root>\/tools\/render-mermaid-view\.mjs/);
 	});
 
+	it("#306 planning guidance puts the rendered SVG in the MBSE write set and treats a missing renderer as a gap", () => {
+		const flat = (rel) =>
+			readFileSync(path.join(ROOT, rel), "utf8").replace(/\s+/g, " ");
+		const skill = flat("skills/mbse/SKILL.md");
+		assert.match(
+			skill,
+			/write set must include that SVG path \(`model\.svg`\)/,
+		);
+		assert.match(
+			skill,
+			/return `GAPS` with a `diagram_renderer_unavailable` finding, never `READY`/,
+		);
+		assert.match(
+			skill,
+			/the final freeze refuses it \(`manifest_model_view_unrendered`\)/,
+		);
+		const assembly = flat("skills/bearing-lite/references/planning-assembly.md");
+		assert.match(
+			assembly,
+			/packet's write set includes each diagram source and its rendered SVG path \(`model\.mmd` and `model\.svg`\)/,
+		);
+		assert.match(
+			assembly,
+			/clear any `manifest_model_view_unrendered` draft finding first/,
+		);
+	});
+
 	it("is a packaged helper that fails closed and names mmdc when no local renderer is available", () => {
 		assert.ok(existsSync(HELPER), "tools/render-mermaid-view.mjs exists");
 		const dir = tempDir();

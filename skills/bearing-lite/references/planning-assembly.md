@@ -100,7 +100,9 @@ This is the default dependency order, not a requirement to enable every role:
      pending bindings, not prerequisites for `READY`), and supply the modeling
      mode, placement receipt (current flow, candidate placements with
      `file:line`, constraints, and requirement-to-component mappings), and view
-     metadata with traceability.
+     metadata with traceability. When modeling may be `diagram-assisted`, the
+     packet's write set includes each diagram source and its rendered SVG path
+     (`model.mmd` and `model.svg`).
    - **`integration_test` (`roles.integration_test.sessions.planning`):** consume
      the frozen requirement skeleton (UIDs and titles), frozen decisions,
      architecture, and proposed interfaces; author `seit.json` (verification
@@ -141,7 +143,9 @@ This is the default dependency order, not a requirement to enable every role:
    boundary. Review the exact stable package; address findings only within the
    authorized repair allowance and rerun affected deterministic checks.
    Otherwise record planning review as not requested; do not add a reviewer.
-5. **Owner confirmation and handoff:** before asking for integrated owner
+5. **Owner confirmation and handoff:** clear any
+   `manifest_model_view_unrendered` draft finding first, so the owner sees
+   diagrams, not Mermaid source. Before asking for integrated owner
    confirmation, open the rendered DoD Manifest HTML in the owner's browser
    (Chrome when available) and deliver the file through the harness's
    file-delivery mechanism. Name the Manifest path in the approval question.
