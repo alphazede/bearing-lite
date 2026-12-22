@@ -1422,6 +1422,40 @@ describe("#304 planning review repair paths", () => {
 		);
 		writeFileSync(path.join(dir, "seit.json"), seitBytes);
 
+		// Non-array planning_inputs (e.g. object) cannot reconstruct a partial fallback snapshot from final_technical_plan + seit.json.
+		const objInputsSeit = JSON.stringify({
+			source_baseline: {
+				planning_inputs: { path: REVIEWED[0], sha256: sha(REVIEWED[0]) },
+			},
+		});
+		writeFileSync(path.join(dir, "seit.json"), objInputsSeit);
+		const objInputsManifest = sha(
+			[sha(REVIEWED[0]), sha(objInputsSeit)].join("\n"),
+		);
+		const objInputsCandidate = {
+			candidate_ref: "plan",
+			candidate_revision: "r1-obj",
+			candidate_digest: objInputsManifest,
+		};
+		const objInputsReceipt = writeReceipt("r1-obj-inputs.json", {
+			...reviewWithoutInputs,
+			candidate: objInputsCandidate,
+			repair_paths: [`${PLAN}/seit.json`],
+		});
+		assert.deepEqual(
+			freezeImpl({
+				planning_review: { candidate_digest: objInputsManifest },
+				final_technical_plan: { path: REVIEWED[0], sha256: sha(REVIEWED[0]) },
+				planning_wave: {
+					review_receipt: objInputsReceipt,
+					closing_candidate: objInputsCandidate,
+					repairs: 0,
+				},
+			}),
+			[],
+		);
+		writeFileSync(path.join(dir, "seit.json"), seitBytes);
+
 		// When a later correction exists, Round 2 of planning_wave is not latest and does not fall back.
 		assert.deepEqual(
 			freezeImpl({

@@ -1380,6 +1380,10 @@ function checkReviewRepairPaths(
 		if (inputDigests !== undefined) {
 			return isCandidateSnapshot(inputDigests, candidate) ? inputDigests : [];
 		}
+		const declaredInputs = seit?.source_baseline?.planning_inputs;
+		if (!Array.isArray(declaredInputs) || declaredInputs.length === 0) {
+			return [];
+		}
 		const resolvedDir = path.resolve(dir);
 		const root = repoRoot(resolvedDir);
 		const inputs = [...planningInputs(seit, implementation)];
