@@ -27,6 +27,8 @@ import path from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+	loadVerifiedView,
+	RenderError,
 	renderFile,
 	sanitizeSvg,
 	sha256Hex,
@@ -154,6 +156,36 @@ describe("issue #271 documented Mermaid-to-SVG path", () => {
 		assert.match(
 			assembly,
 			/clear any `manifest_model_view_unrendered` draft finding first/,
+		);
+	});
+
+	it("#306 loadVerifiedView throws RenderError MISSING_VIEW on malformed or non-string-format view binding", () => {
+		const dir = tempDir();
+		mkdirSync(path.join(dir, "views"));
+		const svg =
+			'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" /></svg>';
+		writeFileSync(path.join(dir, "views/model.svg"), svg, "utf8");
+
+		assert.throws(
+			() =>
+				loadVerifiedView(
+					{
+						id: "MOD-1",
+						mode: "diagram-assisted",
+						digest: `sha256:${sha256Hex(Buffer.from(svg))}`,
+						view: { format: ["svg"], path: "views/model.svg" },
+					},
+					dir,
+				),
+			(err) => err instanceof RenderError && err.code === "MISSING_VIEW",
+		);
+		assert.throws(
+			() =>
+				loadVerifiedView(
+					{ id: "MOD-1", mode: "diagram-assisted", view: [] },
+					dir,
+				),
+			(err) => err instanceof RenderError && err.code === "MISSING_VIEW",
 		);
 	});
 

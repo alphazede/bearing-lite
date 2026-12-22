@@ -23,8 +23,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import planPackage from "../hooks/plan-package.cjs";
 import {
 	bindingRequirement,
-	loadVerifiedView,
-	RenderError,
 	renderDodManifest,
 	renderFile,
 	sanitizeSvg,
@@ -724,10 +722,6 @@ describe("S3 DoD Manifest template, schema, and renderer", () => {
 			),
 			JSON.stringify(nonStringFormat),
 		);
-		assert.throws(
-			() => loadVerifiedView(model, dir),
-			(err) => err instanceof RenderError && err.code === "MISSING_VIEW",
-		);
 
 		model.view = view;
 		model.digest = digest;
@@ -755,18 +749,6 @@ describe("S3 DoD Manifest template, schema, and renderer", () => {
 			stale.findings.some(
 				(f) => f.id === model.id && f.reason === "STALE_VIEW",
 			),
-		);
-	});
-
-	it("#306 loadVerifiedView throws RenderError MISSING_VIEW on malformed view binding", () => {
-		const dir = tempDir();
-		assert.throws(
-			() =>
-				loadVerifiedView(
-					{ id: "MOD-1", mode: "diagram-assisted", view: [] },
-					dir,
-				),
-			(err) => err instanceof RenderError && err.code === "MISSING_VIEW",
 		);
 	});
 
