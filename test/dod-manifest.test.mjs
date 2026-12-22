@@ -662,7 +662,28 @@ describe("S3 DoD Manifest template, schema, and renderer", () => {
 			JSON.stringify(invalidWithSupplement),
 		);
 
+		delete model.digest;
+		model.view = [];
+		writeFixture(dir, doc);
+		assert.throws(
+			() => renderDodManifest(doc, { assetRoot: dir }),
+			(err) => err.code === "CONFLICTING_VIEW_BINDING",
+		);
+		const malformedArrayWithSupplement = planPackage.freeze(dir);
+		assert.equal(
+			malformedArrayWithSupplement.outcome,
+			"FAIL",
+			JSON.stringify(malformedArrayWithSupplement),
+		);
+		assert.ok(
+			malformedArrayWithSupplement.findings.some(
+				(f) => f.code === "manifest_model_view_missing" && f.id === model.id,
+			),
+			JSON.stringify(malformedArrayWithSupplement),
+		);
+
 		model.view = view;
+		model.digest = digest;
 		delete doc.dod_manifest.closeout;
 
 		const schema = JSON.parse(readFileSync(SCHEMA, "utf8"));
