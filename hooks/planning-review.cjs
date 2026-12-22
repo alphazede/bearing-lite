@@ -532,9 +532,26 @@ function authorizedReviewRounds(rows) {
 }
 
 /** #303: verified repairs link the candidate the sessions returned for to this one. */
-function repairsReach(basis, candidate) {
+function repairsReach(basis, candidate, roundNumber) {
+	if (!basis || typeof basis !== "object" || Array.isArray(basis)) return false;
+	if (!Array.isArray(basis.repairs)) return false;
+	const basisRound =
+		basis.round_number === undefined
+			? POLICY.review_rounds
+			: basis.round_number;
+	if (
+		!Number.isInteger(basisRound) ||
+		basisRound < 1 ||
+		basisRound >= roundNumber
+	)
+		return false;
+	if (
+		basis.repairs.length >
+		(roundNumber - basisRound) * POLICY.aggregated_repairs_max
+	)
+		return false;
 	let at = basis.candidate;
-	for (const repair of Array.isArray(basis.repairs) ? basis.repairs : []) {
+	for (const repair of basis.repairs) {
 		if (
 			!sameCandidate(repair?.from_candidate, at) ||
 			repair.deterministic_gate !== "PASS"
@@ -582,7 +599,7 @@ function evaluatePlanningReview(input, { historical = false } = {}) {
 	// reviewed candidate the sessions returned for and the repairs since.
 	const basis =
 		input.round_number > POLICY.review_rounds ? input.session_basis : undefined;
-	if (basis && !repairsReach(basis, input.candidate)) {
+	if (basis && !repairsReach(basis, input.candidate, input.round_number)) {
 		return {
 			outcome: "NEEDS_MORE_EVIDENCE",
 			reason: "planning_sessions_incomplete",

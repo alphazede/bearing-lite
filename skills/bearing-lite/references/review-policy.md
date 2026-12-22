@@ -101,8 +101,10 @@ round in order in `planning_wave.owner_authorized_rounds[]`, or on the
 - Specialists do not return again for a repaired candidate. If one did, put that
   round's complete `sessions` on its entry.
 
-To open an extra round, give `evaluatePlanningReview()` the same
-`owner_authorized_rounds` and, when specialists did not return again,
-`session_basis`: the `candidate` and `input_digests` they returned for, and the
-`repairs` since, in order. A round without an owner decision returns
-`review_round_limit`, before review and at the final freeze.
+To open an extra round, give `evaluatePlanningReview()` the approved
+`owner_authorized_rounds` known when that round ran (matching a prefix of the
+wave's recorded `owner_authorized_rounds` through at least that round) and,
+when specialists did not return again, `session_basis`: the `candidate` and
+`input_digests` they returned for, and the `repairs` since, in order. A round
+without an owner decision returns `review_round_limit`, before review and at
+the final freeze.

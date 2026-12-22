@@ -1009,8 +1009,9 @@ function checkWaveClosure(
 			recorded: wave.reviews ?? null,
 		});
 	}
-	const extraRounds = wave.owner_authorized_rounds ?? [];
-	if (!Array.isArray(extraRounds)) {
+	const hasExtra = wave.owner_authorized_rounds !== undefined;
+	const extraRounds = hasExtra ? wave.owner_authorized_rounds : [];
+	if (!Array.isArray(extraRounds) || (hasExtra && extraRounds.length === 0)) {
 		push({
 			code: "planning_wave_review_invalid",
 			reason: "owner_authorized_rounds_invalid",
@@ -1056,6 +1057,7 @@ function checkWaveClosure(
 					? wave.closing_candidate
 					: reviews[index + 1]?.candidate,
 				authorized: extraRounds.slice(0, index),
+				allAuthorized: extraRounds,
 				superseded:
 					!isLast && !sameCandidate(review.candidate, wave.closing_candidate),
 				isLatest,
@@ -1103,6 +1105,7 @@ function checkReviewRound(
 		returns,
 		closing,
 		authorized,
+		allAuthorized,
 		superseded,
 		isLatest,
 		dir,
@@ -1154,10 +1157,15 @@ function checkReviewRound(
 	else if (result.outcome !== "PASS") invalidReview(result.reason);
 	else if (
 		review.owner_authorized_rounds !== undefined &&
-		!isDeepStrictEqual(
-			decisions(review.owner_authorized_rounds),
-			decisions(authorized),
-		)
+		(!Array.isArray(review.owner_authorized_rounds) ||
+			review.owner_authorized_rounds.length < index ||
+			review.owner_authorized_rounds.length > allAuthorized.length ||
+			!isDeepStrictEqual(
+				decisions(review.owner_authorized_rounds),
+				decisions(
+					allAuthorized.slice(0, review.owner_authorized_rounds.length),
+				),
+			))
 	)
 		invalidReview("owner_authorization_mismatch");
 	else if (
