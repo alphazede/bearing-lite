@@ -1950,6 +1950,23 @@ def cases() -> list[tuple[str, str, str, object, str]]:
                 )["implementation"],
                 "accept",
             ),
+            *(
+                (
+                    requirement,
+                    f"example_plan_{artifact}",
+                    artifact,
+                    json.loads(
+                        (ROOT / f"docs/examples/json-output/{artifact}.json").read_text(
+                            encoding="utf-8"
+                        )
+                    ),
+                    "accept",
+                )
+                for requirement, artifact in (
+                    ("SEIT-EMV-021", "seit"),
+                    ("SEIT-EMV-022", "implementation"),
+                )
+            ),
             # F1/F2 receipt identities are shaped here; real file/lineage rejection runs in Node.
             (
                 "SEIT-EMV-022",

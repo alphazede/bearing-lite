@@ -80,6 +80,8 @@ grants execution, acceptance, release, or deployment authority.
 
 Focused pages:
 
+- Example: [a small finished plan](docs/examples/README.md), as you would be
+  asked to approve it
 - Explanation: [lifecycle guide](docs/guides/lifecycle.md)
 - Reference: [roles and sessions](docs/guides/roles.md),
   [lifecycle specification](docs/architecture/bearing-delivery-lifecycle.md)
