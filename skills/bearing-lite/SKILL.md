@@ -103,6 +103,7 @@ during integrated owner confirmation. The owner opens a fresh session.
 The implementation session consumes settled planning; it does not repeat it.
 Handoff and closeout pass `journey` to `hooks/closeout.cjs`; untranscribed decisions, authority events, or landings refuse them until the configured recorder transcribes them. On `mode: "handoff"`, `hooks/closeout.cjs` also requires a valid `final_freeze_receipt` and `manifest_delivery` (`path` and `sha256`) on the current owner confirmation. Any handoff copy must match that record. The hook refuses absent or `draft`-only freeze receipts and missing or mismatched Manifest deliveries (`handoff_refused:manifest_not_delivered`).
 Pass the confirmed directory as top-level `plan_dir` to check the rendered HTML digest and any live-wave evidence.
+At Lifecycle close, remove superseded build outputs, then pass `evidence_dir` and `build_root` with protected completion (see [build output and evidence](references/storage-lifecycle.md#build-output-and-evidence)).
 ## Dispatch and recovery
 
 Preserve the recorded profile; use `references/profiles.md` for authorized amendments.
