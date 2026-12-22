@@ -548,6 +548,318 @@ describe("#304 planning review repair paths", () => {
 		);
 	});
 
+	it("checks owner_authorized_rounds receipts on planning_wave and planning_corrections", (t) => {
+		const root = checkout(t);
+		const dir = path.join(root, PLAN);
+		const completeReview = packet(root, { repair_paths: REVIEWED });
+		delete completeReview.reviewer_repair;
+		const incompleteReview = packet(root, { repair_paths: ORCHESTRATOR_OWNED });
+		delete incompleteReview.reviewer_repair;
+		const writeReceipt = (name, review) => {
+			const bytes = JSON.stringify(review);
+			writeFileSync(path.join(dir, name), bytes);
+			return { path: name, sha256: sha(bytes) };
+		};
+		const r1Good = writeReceipt("planning-review-1.json", completeReview);
+		const r1Bad = writeReceipt("planning-review-1-bad.json", incompleteReview);
+		const r2Bad = writeReceipt("planning-review-2-bad.json", {
+			...incompleteReview,
+			round_number: 2,
+			completed_rounds: 2,
+		});
+		const r2Good = writeReceipt("planning-review-2.json", {
+			...completeReview,
+			round_number: 2,
+			completed_rounds: 2,
+		});
+		writeFileSync(path.join(dir, "seit.json"), "{}");
+		const freezeImpl = (journey_settings, enabled = true) => {
+			writeFileSync(
+				path.join(dir, "implementation.json"),
+				JSON.stringify({
+					profile_freeze: { snapshot: { reviewer_repair: { enabled } } },
+					journey_settings,
+				}),
+			);
+			return planPackage
+				.freeze(dir)
+				.findings.filter((finding) => finding.code === CODE);
+		};
+
+		// Round 1 complete, extra round 2 incomplete -> flags round 2 only.
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1Good,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2Bad,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[
+				{
+					code: CODE,
+					round_number: 2,
+					missing_paths: [...SPECIALIST_OWNED].sort(),
+					blocking: false,
+				},
+			],
+		);
+
+		// Both round 1 and round 2 incomplete -> flags both with round_number.
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1Bad,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2Bad,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[
+				{
+					code: CODE,
+					round_number: 1,
+					missing_paths: [...SPECIALIST_OWNED].sort(),
+					blocking: false,
+				},
+				{
+					code: CODE,
+					round_number: 2,
+					missing_paths: [...SPECIALIST_OWNED].sort(),
+					blocking: false,
+				},
+			],
+		);
+
+		// All rounds complete, or Reviewer repair disabled -> no findings.
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1Good,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2Good,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[],
+		);
+		assert.deepEqual(
+			freezeImpl(
+				{
+					planning_wave: {
+						review_receipt: r1Bad,
+						owner_authorized_rounds: [
+							{
+								round_number: 2,
+								owner_decision: "OD-2",
+								review_receipt: r2Bad,
+								repairs: 0,
+							},
+						],
+					},
+				},
+				false,
+			),
+			[],
+		);
+
+		// Extra round inside planning_corrections reports both correction_id and round_number.
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: { review_receipt: r1Good },
+				planning_corrections: [
+					{
+						correction_id: "c1",
+						review_receipt: r1Good,
+						owner_authorized_rounds: [
+							{
+								round_number: 2,
+								owner_decision: "OD-C1-R2",
+								review_receipt: r2Bad,
+								repairs: 0,
+							},
+						],
+					},
+				],
+			}),
+			[
+				{
+					code: CODE,
+					correction_id: "c1",
+					round_number: 2,
+					missing_paths: [...SPECIALIST_OWNED].sort(),
+					blocking: false,
+				},
+			],
+		);
+
+		// Malformed owner_authorized_rounds entries do not crash and still check valid rounds.
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1Good,
+					owner_authorized_rounds: [
+						null,
+						{
+							round_number: 3,
+							owner_decision: "OD-3",
+							review_receipt: r2Bad,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[
+				{
+					code: CODE,
+					round_number: 3,
+					missing_paths: [...SPECIALIST_OWNED].sort(),
+					blocking: false,
+				},
+			],
+		);
+	});
+
+	it("scopes package-input fallback to the latest authorized round of the latest wave", (t) => {
+		const root = checkout(t);
+		const dir = path.join(root, PLAN);
+		const laterFile = `${PLAN}/later-added.md`;
+		for (const rel of [...REVIEWED.slice(0, -1), laterFile]) {
+			writeFileSync(path.join(root, rel), rel);
+		}
+		writeFileSync(
+			path.join(dir, "seit.json"),
+			JSON.stringify({
+				source_baseline: {
+					planning_inputs: [...REVIEWED.slice(0, -1), laterFile].map(
+						(file) => ({
+							path: file,
+							sha256: sha(file),
+						}),
+					),
+				},
+			}),
+		);
+		const {
+			reviewer_repair: _rr,
+			input_digests: _id,
+			...reviewWithoutInputs
+		} = packet(root, { repair_paths: [...REVIEWED] });
+		const writeReceipt = (name, review) => {
+			const bytes = JSON.stringify(review);
+			writeFileSync(path.join(dir, name), bytes);
+			return { path: name, sha256: sha(bytes) };
+		};
+		const r1NoInputs = writeReceipt("r1-no-inputs.json", reviewWithoutInputs);
+		const r2NoInputs = writeReceipt("r2-no-inputs.json", {
+			...reviewWithoutInputs,
+			round_number: 2,
+			completed_rounds: 2,
+		});
+		const freezeImpl = (journey_settings) => {
+			writeFileSync(
+				path.join(dir, "implementation.json"),
+				JSON.stringify({
+					profile_freeze: { snapshot: { reviewer_repair: { enabled: true } } },
+					journey_settings,
+				}),
+			);
+			return planPackage
+				.freeze(dir)
+				.findings.filter((finding) => finding.code === CODE);
+		};
+
+		// Round 1 is superseded by Round 2: only Round 2 falls back to current package inputs.
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1NoInputs,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2NoInputs,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[
+				{
+					code: CODE,
+					round_number: 2,
+					missing_paths: [laterFile],
+					blocking: false,
+				},
+			],
+		);
+
+		// When Round 2 resubmits sessions, it does not fall back to stale Round-1 wave.input_digests.
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					input_digests: REVIEWED.map((file) => ({
+						path: file,
+						sha256: sha(file),
+					})),
+					review_receipt: r1NoInputs,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							sessions: [{ session: "mbse", verdict: "READY" }],
+							review_receipt: r2NoInputs,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[
+				{
+					code: CODE,
+					round_number: 2,
+					missing_paths: [laterFile],
+					blocking: false,
+				},
+			],
+		);
+
+		// When a later correction exists, Round 2 of planning_wave is not latest and does not fall back.
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1NoInputs,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2NoInputs,
+							repairs: 0,
+						},
+					],
+				},
+				planning_corrections: [{ correction_id: "c1" }],
+			}),
+			[],
+		);
+	});
+
 	it("states one precedence rule wherever review findings are routed", () => {
 		const flat = (rel) =>
 			readFileSync(path.join(ROOT, rel), "utf8").replace(/\s+/g, " ");

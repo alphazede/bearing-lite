@@ -1376,36 +1376,53 @@ function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
 	].filter((wave) => wave != null);
 	return waves.flatMap((wave, index) => {
 		const isLatest = index === waves.length - 1;
-		const receipt = wave?.review_receipt?.path;
-		if (typeof receipt !== "string") return [];
-		try {
-			const review = withContainedFile(fs.realpathSync(dir), receipt, (fd) =>
-				JSON.parse(fs.readFileSync(fd, "utf8")),
-			);
-			const effectiveDigests = hasValidDigests(review.input_digests)
-				? review.input_digests
-				: hasValidDigests(wave.input_digests)
-					? wave.input_digests
-					: isLatest
-						? fallbackDigests()
-						: [];
-			const missing_paths = missingRepairPaths({
-				...review,
-				input_digests: effectiveDigests,
-				plan_dir: dir,
-			});
-			if (!missing_paths.length) return [];
-			return [
-				{
-					code: "planning_review_repair_paths_incomplete",
-					...(wave.correction_id ? { correction_id: wave.correction_id } : {}),
-					missing_paths,
-					blocking: false,
-				},
-			];
-		} catch {
-			return [];
-		}
+		const extraRounds = Array.isArray(wave?.owner_authorized_rounds)
+			? wave.owner_authorized_rounds
+			: [];
+		const rounds = [wave, ...extraRounds];
+		return rounds.flatMap((round, roundIndex) => {
+			if (!round || typeof round !== "object" || Array.isArray(round))
+				return [];
+			const isLatestRound = isLatest && roundIndex === rounds.length - 1;
+			const receipt = round.review_receipt?.path;
+			if (typeof receipt !== "string") return [];
+			try {
+				const review = withContainedFile(fs.realpathSync(dir), receipt, (fd) =>
+					JSON.parse(fs.readFileSync(fd, "utf8")),
+				);
+				if (!review || typeof review !== "object" || Array.isArray(review))
+					return [];
+				const effectiveDigests = hasValidDigests(review.input_digests)
+					? review.input_digests
+					: hasValidDigests(round.input_digests)
+						? round.input_digests
+						: round.sessions === undefined &&
+								hasValidDigests(wave.input_digests)
+							? wave.input_digests
+							: isLatestRound
+								? fallbackDigests()
+								: [];
+				const missing_paths = missingRepairPaths({
+					...review,
+					input_digests: effectiveDigests,
+					plan_dir: dir,
+				});
+				if (!missing_paths.length) return [];
+				return [
+					{
+						code: "planning_review_repair_paths_incomplete",
+						...(wave.correction_id
+							? { correction_id: wave.correction_id }
+							: {}),
+						...(extraRounds.length ? { round_number: roundIndex + 1 } : {}),
+						missing_paths,
+						blocking: false,
+					},
+				];
+			} catch {
+				return [];
+			}
+		});
 	});
 }
 
