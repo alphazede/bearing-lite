@@ -6,10 +6,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
+	readFileSync,
 	rmSync,
 	symlinkSync,
 	truncateSync,
@@ -632,6 +634,171 @@ describe("#301 deletion-safety and storage regressions", () => {
 		const overflow = check("--max-mb=1e308", ev);
 		assert.equal(overflow.status, 2);
 		assert.equal(overflow.body, null);
+	});
+});
+
+describe("#301 second-round deletion-safety regressions", () => {
+	const completion = (extra) =>
+		closeout.evaluate({
+			mode: "protected_completion",
+			candidate_matched: true,
+			handoff: {
+				verdict: "PASS",
+				candidate_ref: "commit:abc",
+				changed_paths: ["a.js"],
+				tests: "node --test: 0",
+				findings: "none",
+				blocker: "none",
+			},
+			...extra,
+		});
+
+	async function loadBuildOutputs() {
+		const savedExit = process.exitCode;
+		const mod = await import("../tools/build-outputs.mjs");
+		process.exitCode = savedExit;
+		return mod;
+	}
+
+	it("(#2) does not overwrite an occupied destination during digest-mismatch rollback", async (t) => {
+		const mod = await loadBuildOutputs();
+		assert.equal(typeof mod.clean, "function");
+		const root = scratch(t);
+		put(root, "release/app", "v1\n");
+		put(root, "release-2/app", "v2\n");
+		assert.equal(record(root, "release").status, 0);
+		assert.equal(record(root, "release-2").status, 0);
+
+		const report = mod.clean(root, false, {
+			afterQuarantine(entry, stagingPath) {
+				writeFileSync(path.join(stagingPath, "app"), "tampered\n");
+				put(root, `${entry.path}/app`, "freshly recreated\n");
+			},
+		});
+		assert.equal(report.results.length, 1);
+		assert.equal(report.results[0].action, "refused");
+		assert.equal(report.results[0].reason, "restore_blocked");
+		assert.equal(
+			readFileSync(path.join(root, "release/app"), "utf8"),
+			"freshly recreated\n",
+		);
+		const staged = readdirSync(path.join(root, storage.RECORDS_DIR)).filter(
+			(name) => name.startsWith(".staging-"),
+		);
+		assert.equal(staged.length, 1);
+	});
+
+	it("(#3) re-verifies surviving replacement before deleting quarantined copy", async (t) => {
+		const mod = await loadBuildOutputs();
+		assert.equal(typeof mod.clean, "function");
+		const root = scratch(t);
+		put(root, "release/app", "v1\n");
+		put(root, "release-2/app", "v2\n");
+		assert.equal(record(root, "release").status, 0);
+		assert.equal(record(root, "release-2").status, 0);
+
+		const report = mod.clean(root, false, {
+			afterQuarantine() {
+				rmSync(path.join(root, "release-2"), { recursive: true });
+			},
+		});
+		assert.equal(report.results.length, 1);
+		assert.equal(report.results[0].action, "refused");
+		assert.equal(report.results[0].reason, "replacement_unavailable");
+		assert.equal(readFileSync(path.join(root, "release/app"), "utf8"), "v1\n");
+	});
+
+	it("(#4) blocks closeout when .lock or .staging-* remains in records directory", (t) => {
+		const root = scratch(t);
+		put(root, "release/app", "v1\n");
+		assert.equal(record(root, "release").status, 0);
+		assert.equal(completion({ build_root: root }).outcome, "ADVISE");
+
+		const recDir = path.join(root, storage.RECORDS_DIR);
+		const lockFile = path.join(recDir, ".lock");
+		writeFileSync(lockFile, "99999\n");
+		const lockBlocked = completion({ build_root: root });
+		assert.equal(lockBlocked.outcome, "BLOCK");
+		assert.match(lockBlocked.reason, /stranded_cleanup_state/);
+		rmSync(lockFile);
+
+		const stagingDir = path.join(recDir, ".staging-99999-deadbeef");
+		mkdirSync(stagingDir);
+		const stagingBlocked = completion({ build_root: root });
+		assert.equal(stagingBlocked.outcome, "BLOCK");
+		assert.match(stagingBlocked.reason, /stranded_cleanup_state/);
+		rmSync(stagingDir, { recursive: true });
+
+		assert.equal(completion({ build_root: root }).outcome, "ADVISE");
+	});
+
+	it("(#5) blocks closeout when evidence_dir is a subdirectory of build_root", (t) => {
+		const buildRoot = scratch(t);
+		const evSub = path.join(buildRoot, "evidence");
+		put(evSub, "receipt.md", "ok\n");
+		const blocked = completion({ evidence_dir: evSub, build_root: buildRoot });
+		assert.equal(blocked.outcome, "BLOCK");
+		assert.match(
+			blocked.reason,
+			/build_root_inside_evidence|build_root_overlaps_evidence/,
+		);
+	});
+
+	it("(#6) refuses to delete an older round when a newer round symlinks into it", (t) => {
+		const root = scratch(t);
+		put(root, "release/app", "v1\n");
+		put(root, "release-2/other", "v2\n");
+		symlinkSync(
+			path.join(root, "release/app"),
+			path.join(root, "release-2/linked-app"),
+		);
+		assert.equal(record(root, "release").status, 0);
+		assert.equal(record(root, "release-2").status, 0);
+
+		assert.deepEqual(storage.supersededOutputs(root), []);
+		const res = clean(root);
+		assert.equal(res.status, 0);
+		assert.deepEqual(res.body.results, []);
+		assert.ok(existsSync(path.join(root, "release/app")));
+		assert.equal(
+			readFileSync(path.join(root, "release-2/linked-app"), "utf8"),
+			"v1\n",
+		);
+	});
+
+	it("(#7) detects executable permission changes in measure() and clean()", (t) => {
+		const root = scratch(t);
+		const bin1 = put(root, "release/app", "#!/bin/sh\necho v1\n");
+		const bin2 = put(root, "release-2/app", "#!/bin/sh\necho v2\n");
+		chmodSync(bin1, 0o755);
+		chmodSync(bin2, 0o755);
+		assert.equal(record(root, "release").status, 0);
+		assert.equal(record(root, "release-2").status, 0);
+
+		const before = storage.measure(path.join(root, "release-2")).sha256;
+		chmodSync(bin2, 0o644);
+		const after = storage.measure(path.join(root, "release-2")).sha256;
+		assert.notEqual(after, before);
+
+		assert.deepEqual(storage.supersededOutputs(root), []);
+		const res = clean(root);
+		assert.deepEqual(res.body.results, []);
+		assert.ok(existsSync(bin1));
+	});
+
+	it("(#8) rejects whitespace-only --slice, --output, or --path without writing records", (t) => {
+		const root = scratch(t);
+		put(root, "a.bin", "data\n");
+		for (const args of [
+			["--slice", "   ", "--output", "dist", "--path", "a.bin"],
+			["--slice", "B1a", "--output", "  ", "--path", "a.bin"],
+			["--slice", "B1a", "--output", "dist", "--path", "   "],
+		]) {
+			const res = run(OUTPUTS, "record", "--build-root", root, ...args);
+			assert.equal(res.status, 2);
+			assert.equal(res.body, null);
+		}
+		assert.equal(existsSync(path.join(root, storage.RECORDS_DIR)), false);
 	});
 });
 

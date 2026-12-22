@@ -203,7 +203,7 @@ function measure(abs) {
 		if (stat.isFile()) {
 			total.files += 1;
 			total.bytes += stat.size;
-			add("file", rel, fileDigest(item));
+			add("file", rel, stat.mode & 0o111 ? "x" : "-", fileDigest(item));
 			return;
 		}
 		if (stat.isSymbolicLink()) {
@@ -319,6 +319,54 @@ function readOutputs(root) {
 	return records.sort((a, b) => a.recorded_at - b.recorded_at);
 }
 
+function isAtOrInside(candidate, target) {
+	return candidate === target || candidate.startsWith(target + path.sep);
+}
+
+/** True when sourceAbs (or any symlink inside it) resolves at or inside targetAbs. */
+function linksIntoPath(sourceAbs, targetAbs) {
+	const walk = (item) => {
+		let stat;
+		try {
+			stat = fs.lstatSync(item);
+		} catch {
+			return false;
+		}
+		if (stat.isSymbolicLink()) {
+			try {
+				const rawTarget = fs.readlinkSync(item);
+				const lexical = path.resolve(path.dirname(item), rawTarget);
+				if (isAtOrInside(lexical, targetAbs)) return true;
+			} catch {
+				return true;
+			}
+			try {
+				const resolved = fs.realpathSync(item);
+				if (isAtOrInside(resolved, targetAbs)) return true;
+			} catch {
+				// Dangling link or quarantined target; lexical check above covers it.
+			}
+			return false;
+		}
+		if (stat.isDirectory()) {
+			for (const name of fs.readdirSync(item)) {
+				if (walk(path.join(item, name))) return true;
+			}
+		}
+		return false;
+	};
+	return walk(sourceAbs);
+}
+
+/** True when an interrupted clean or record left .lock or .staging-* behind. */
+function hasStrandedCleanupState(root) {
+	const dir = checkRecordDir(root);
+	if (!dir) return false;
+	return fs
+		.readdirSync(dir)
+		.some((name) => name === ".lock" || name.startsWith(".staging-"));
+}
+
 function isIntactOutput(root, entry) {
 	if (!entry.present) return false;
 	try {
@@ -330,9 +378,28 @@ function isIntactOutput(root, entry) {
 }
 
 /**
+ * True when at least one newer intact round of the same slice and output
+ * still exists and no present later output symlinks into entry.abs.
+ */
+function hasIntactReplacement(root, entry) {
+	const presentLater = readOutputs(root).filter(
+		(other) => other.present && other.recorded_at > entry.recorded_at,
+	);
+	if (presentLater.some((later) => linksIntoPath(later.abs, entry.abs)))
+		return false;
+	return presentLater.some(
+		(later) =>
+			later.slice === entry.slice &&
+			later.output === entry.output &&
+			isIntactOutput(root, later),
+	);
+}
+
+/**
  * Outputs that a newer intact round of the same slice and output replaced.
  * Only a newer round that exists, crosses no symlinks, has no unsupported
- * entry types, and matches its recorded digest counts as a valid replacement.
+ * entry types, matches its recorded digest, and does not symlink into the
+ * older output counts as a valid replacement.
  */
 function supersededOutputs(root) {
 	const present = readOutputs(root).filter((entry) => entry.present);
@@ -342,16 +409,17 @@ function supersededOutputs(root) {
 			intactCache.set(entry.record, isIntactOutput(root, entry));
 		return intactCache.get(entry.record);
 	};
-	return present.filter((entry, index) =>
-		present
-			.slice(index + 1)
-			.some(
-				(later) =>
-					later.slice === entry.slice &&
-					later.output === entry.output &&
-					isIntact(later),
-			),
-	);
+	return present.filter((entry, index) => {
+		const laterEntries = present.slice(index + 1);
+		if (laterEntries.some((later) => linksIntoPath(later.abs, entry.abs)))
+			return false;
+		return laterEntries.some(
+			(later) =>
+				later.slice === entry.slice &&
+				later.output === entry.output &&
+				isIntact(later),
+		);
+	});
 }
 
 function main() {
@@ -380,6 +448,9 @@ module.exports = {
 	checkEvidence,
 	checkRecordDir,
 	crossesLink,
+	hasIntactReplacement,
+	hasStrandedCleanupState,
+	linksIntoPath,
 	measure,
 	outputPath,
 	readOutputs,
