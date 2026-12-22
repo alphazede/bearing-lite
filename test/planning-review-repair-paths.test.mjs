@@ -10,6 +10,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -171,6 +172,83 @@ describe("#304 planning review repair paths", () => {
 		);
 	});
 
+	it("requires input_digests before opening a review with Reviewer repair enabled", (t) => {
+		const root = checkout(t);
+		for (const input_digests of [undefined, []]) {
+			assert.deepEqual(
+				evaluatePlanningReview(
+					packet(root, {
+						input_digests,
+						repair_paths: ORCHESTRATOR_OWNED,
+					}),
+				),
+				incomplete([]),
+			);
+		}
+	});
+
+	it("rejects symlink exclusions pointing into plan_dir and exact plan_dir exclusions", (t) => {
+		const root = checkout(t);
+		writeFileSync(path.join(root, PLAN, "seit.json"), "{}");
+		mkdirSync(path.join(root, "docs/standards"), { recursive: true });
+		const alias = "docs/standards/alias-seit.json";
+		symlinkSync(path.join(root, PLAN, "seit.json"), path.join(root, alias));
+		const input_digests = [
+			...packet(root).input_digests,
+			{ path: alias, sha256: sha(alias) },
+		];
+		assert.deepEqual(
+			evaluatePlanningReview(
+				packet(root, {
+					input_digests,
+					repair_exclusions: [{ path: alias, reason: "External alias" }],
+				}),
+			),
+			incomplete([alias]),
+		);
+		assert.deepEqual(
+			evaluatePlanningReview(
+				packet(root, {
+					review_paths: [PLAN],
+					repair_exclusions: [{ path: PLAN, reason: "Whole plan dir" }],
+				}),
+			),
+			incomplete([PLAN]),
+		);
+	});
+
+	it("cannot exclude an authored requirement_register outside plan_dir", (t) => {
+		const root = checkout(t);
+		const register = "docs/requirements/library.sdoc";
+		assert.deepEqual(
+			evaluatePlanningReview(
+				packet(root, {
+					journey_type: "specification",
+					requirement_register: register,
+					repair_exclusions: [
+						{ path: register, reason: "Owned by MBSE author" },
+					],
+				}),
+			),
+			incomplete([register]),
+		);
+	});
+
+	it("rejects NUL-bearing repair_paths entries before normalization", (t) => {
+		const root = checkout(t);
+		assert.deepEqual(
+			evaluatePlanningReview(
+				packet(root, {
+					repair_paths: [
+						...REVIEWED.slice(0, -1),
+						`bad\0/../${PLAN}/seit.json`,
+					],
+				}),
+			),
+			incomplete([`${PLAN}/seit.json`]),
+		);
+	});
+
 	it("does not check repair paths when Reviewer repair is not enabled", (t) => {
 		const root = checkout(t);
 		for (const reviewer_repair of [undefined, { enabled: false }]) {
@@ -251,6 +329,93 @@ describe("#304 planning review repair paths", () => {
 		);
 	});
 
+	it("falls back to wave or package inputs at freeze when a review receipt omits input_digests", (t) => {
+		const root = checkout(t);
+		const dir = path.join(root, PLAN);
+		const {
+			reviewer_repair: _rr,
+			input_digests: _id,
+			...reviewWithoutInputs
+		} = packet(root, {
+			repair_paths: ORCHESTRATOR_OWNED,
+		});
+		const bytes = JSON.stringify(reviewWithoutInputs);
+		writeFileSync(path.join(dir, "planning-review.json"), bytes);
+		writeFileSync(path.join(dir, "seit.json"), "{}");
+		// Fallback 1: wave.input_digests supplies the reviewed paths.
+		writeFileSync(
+			path.join(dir, "implementation.json"),
+			JSON.stringify({
+				profile_freeze: { snapshot: { reviewer_repair: { enabled: true } } },
+				journey_settings: {
+					planning_wave: {
+						input_digests: REVIEWED.map((file) => ({
+							path: file,
+							sha256: sha(file),
+						})),
+						review_receipt: {
+							path: "planning-review.json",
+							sha256: sha(bytes),
+						},
+					},
+				},
+			}),
+		);
+		assert.deepEqual(
+			planPackage
+				.freeze(dir)
+				.findings.filter((finding) => finding.code === CODE),
+			[
+				{
+					code: CODE,
+					missing_paths: [...SPECIALIST_OWNED].sort(),
+					blocking: false,
+				},
+			],
+		);
+		// Fallback 2: wave.input_digests also omitted; fall back to seit.json + planning_inputs.
+		for (const rel of REVIEWED.slice(0, -1)) {
+			writeFileSync(path.join(root, rel), rel);
+		}
+		writeFileSync(
+			path.join(dir, "seit.json"),
+			JSON.stringify({
+				source_baseline: {
+					planning_inputs: REVIEWED.slice(0, -1).map((file) => ({
+						path: file,
+						sha256: sha(file),
+					})),
+				},
+			}),
+		);
+		writeFileSync(
+			path.join(dir, "implementation.json"),
+			JSON.stringify({
+				profile_freeze: { snapshot: { reviewer_repair: { enabled: true } } },
+				journey_settings: {
+					planning_wave: {
+						review_receipt: {
+							path: "planning-review.json",
+							sha256: sha(bytes),
+						},
+					},
+				},
+			}),
+		);
+		assert.deepEqual(
+			planPackage
+				.freeze(dir)
+				.findings.filter((finding) => finding.code === CODE),
+			[
+				{
+					code: CODE,
+					missing_paths: [...SPECIALIST_OWNED].sort(),
+					blocking: false,
+				},
+			],
+		);
+	});
+
 	it("states one precedence rule wherever review findings are routed", () => {
 		const flat = (rel) =>
 			readFileSync(path.join(ROOT, rel), "utf8").replace(/\s+/g, " ");
@@ -272,5 +437,12 @@ describe("#304 planning review repair paths", () => {
 			/never relaunch a planning author to apply review findings/,
 		);
 		assert.match(assembly, /repair_paths_incomplete/);
+		const loop = flat(
+			"skills/planning-and-design/references/correction-loop.md",
+		);
+		assert.match(
+			loop,
+			/1\. .*When Reviewer repair is enabled .*without launching an author delta packet.*When Reviewer repair is disabled, dispatch only those findings/,
+		);
 	});
 });

@@ -37,6 +37,42 @@ function manifestGenerated(input) {
 const nonempty = (value) =>
 	typeof value === "string" && value.trim().length > 0;
 
+const validPath = (value) => nonempty(value) && !value.includes("\0");
+
+function resolveRealPath(target, depth = 0) {
+	const abs = path.resolve(target);
+	try {
+		return fs.realpathSync(abs);
+	} catch {
+		if (depth < 16) {
+			try {
+				if (fs.lstatSync(abs).isSymbolicLink()) {
+					const linkTarget = path.resolve(
+						path.dirname(abs),
+						fs.readlinkSync(abs),
+					);
+					return resolveRealPath(linkTarget, depth + 1);
+				}
+			} catch {
+				// Not a symlink or unreadable; fall through to ancestor resolution.
+			}
+		}
+		const tail = [];
+		let cursor = abs;
+		while (true) {
+			const parent = path.dirname(cursor);
+			if (parent === cursor) return abs;
+			tail.unshift(path.basename(cursor));
+			cursor = parent;
+			try {
+				return path.join(fs.realpathSync(cursor), ...tail);
+			} catch {
+				// Continue walking up to nearest existing ancestor.
+			}
+		}
+	}
+}
+
 /**
  * #304: with Reviewer repair enabled the Reviewer repairs findings in every
  * reviewed artifact, whoever wrote it. Returns the reviewed paths that the
@@ -47,15 +83,33 @@ const nonempty = (value) =>
 function missingRepairPaths(input) {
 	const rows = (value) => (Array.isArray(value) ? value : []);
 	const clean = (paths) =>
-		paths.filter(nonempty).map((file) => path.posix.normalize(file.trim()));
+		paths.filter(validPath).map((file) => path.posix.normalize(file.trim()));
 	const covers = clean(rows(input.repair_paths));
 	const plan = path.resolve(String(input.plan_dir ?? ""));
+	const realPlan = resolveRealPath(plan);
 	const root = repoRoot(plan);
+	const isInside = (target, base) =>
+		target === base || target.startsWith(base + path.sep);
+	const register = validPath(input.requirement_register)
+		? path.posix.normalize(input.requirement_register.trim())
+		: null;
+	const registerAbs = register ? path.resolve(root, register) : null;
+	const registerReal = registerAbs ? resolveRealPath(registerAbs) : null;
 	const held = clean(
 		rows(input.repair_exclusions)
 			.filter((row) => nonempty(row?.reason))
 			.map((row) => row.path),
-	).filter((file) => !path.resolve(root, file).startsWith(plan + path.sep));
+	).filter((file) => {
+		const abs = path.resolve(root, file);
+		const realAbs = resolveRealPath(abs);
+		if (isInside(abs, plan) || isInside(realAbs, realPlan)) return false;
+		if (
+			register !== null &&
+			(file === register || abs === registerAbs || realAbs === registerReal)
+		)
+			return false;
+		return true;
+	});
 	const reviewed = clean([
 		...rows(input.input_digests).map((row) => row?.path),
 		...rows(input.review_paths),
@@ -674,8 +728,11 @@ function evaluatePlanningReview(input, { historical = false } = {}) {
 		input.reviewer_repair?.enabled === true &&
 		!(input.completed_rounds >= input.round_number)
 	) {
+		const hasInputs =
+			Array.isArray(input.input_digests) &&
+			input.input_digests.some((row) => validPath(row?.path));
 		const missing_paths = missingRepairPaths(input);
-		if (missing_paths.length)
+		if (missing_paths.length || !hasInputs)
 			return {
 				outcome: "NEEDS_MORE_EVIDENCE",
 				reason: "repair_paths_incomplete",
