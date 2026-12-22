@@ -118,6 +118,7 @@ function plan(dir) {
 		template_version: "1.0.1",
 		output_name: canonical,
 		title: "Sample review",
+		lede: "This is a code change to the sample record. The result is a tested patch.",
 		requirements: [
 			{
 				id: "AC-SYN-001",

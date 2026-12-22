@@ -1,0 +1,116 @@
+/**
+ * #277: the DoD Manifest intro tells the owner what work is about to be done.
+ * The freeze says so, without blocking, when it does not.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import planPackage from "../hooks/plan-package.cjs";
+
+const { checkManifestIntro } = planPackage;
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8");
+const journey_settings = { planning_wave: { required_sessions: [] } };
+const intro = (fields) =>
+	checkManifestIntro({ journey_settings, dod_manifest: fields });
+const unclear = (...missing) => [
+	{ code: "manifest_intro_unclear", missing, blocking: false },
+];
+
+describe("#277 DoD Manifest intro", () => {
+	it("reports an intro made of plan structure", () => {
+		// The opening of a real plan kept in this repository.
+		const real = JSON.parse(
+			read(
+				"docs/plans/2026-09-22-assurance-gate-and-review-flow/implementation.json",
+			),
+		).dod_manifest;
+		assert.match(real.bluf, /S1-S4/);
+		assert.deepEqual(intro(real), unclear("kind_of_work", "deliverable"));
+		assert.deepEqual(
+			intro({
+				bluf: "Approve this plan to start work.",
+				lede: "10 slices in 3 waves cover 47 requirements. SPEC-BATCH-2 follows SPEC-BATCH-1. 2 choices are open.",
+			}),
+			unclear("kind_of_work", "deliverable"),
+		);
+	});
+
+	it("accepts a plain intro in either opening field", () => {
+		const plain =
+			"This is a specification revision. It rewrites ten interface specifications so they agree with each other. The result is ten updated documents for your approval. No code changes.";
+		assert.deepEqual(intro({ lede: plain }), []);
+		assert.deepEqual(intro({ bluf: plain }), []);
+		assert.deepEqual(
+			intro({
+				lede: "We are fixing the sign-in timeout.",
+				bluf: "You will get a tested patch to approve.",
+			}),
+			[],
+		);
+	});
+
+	it("names the one part that is missing", () => {
+		assert.deepEqual(
+			intro({ lede: "This is a code change to the export screen." }),
+			unclear("deliverable"),
+		);
+		assert.deepEqual(
+			intro({ lede: "The result is one approved plan." }),
+			unclear("kind_of_work"),
+		);
+	});
+
+	it("reports a missing intro, and skips packages without a Manifest or from before the planning wave", () => {
+		assert.deepEqual(
+			intro({ title: "Plan", lede: "  " }),
+			unclear("kind_of_work", "deliverable"),
+		);
+		for (const doc of [
+			undefined,
+			{ journey_settings },
+			{ journey_settings, dod_manifest: 42 },
+			{ dod_manifest: { title: "Historical plan" } },
+		])
+			assert.deepEqual(checkManifestIntro(doc), []);
+	});
+
+	it("documents what the intro must say, with examples that pass the check", () => {
+		const grammar = read(
+			"skills/planning-and-design/references/artifact-grammar.md",
+		);
+		const start = grammar.indexOf("## DoD Manifest intro");
+		assert.ok(start > 0, "the grammar has an intro section");
+		const section = grammar.slice(start, grammar.indexOf("\n## ", start + 1));
+		for (const part of ["kind of work", "subject", "deliverable", "exclusion"])
+			assert.match(section, new RegExp(part, "i"));
+		assert.match(
+			section.replace(/\s+/g, " "),
+			/Keep slice counts, plan identifiers and internal names out/,
+		);
+		const examples = [
+			...section.matchAll(/^- \*\*(.+?):\*\* ([\s\S]+?)(?=\n- |\n\n)/gm),
+		];
+		const kinds = examples.map((example) => example[1]);
+		for (const kind of [
+			"Code change",
+			"Specification revision",
+			"Document writing",
+			"Test evidence",
+		])
+			assert.ok(
+				kinds.some((name) => name.startsWith(kind)),
+				kind,
+			);
+		for (const [, kind, text] of examples) {
+			assert.deepEqual(intro({ lede: text.replace(/\s+/g, " ") }), [], kind);
+			assert.doesNotMatch(text, /\bS\d|\bslices?\b|\bwaves?\b/i, kind);
+		}
+		assert.match(
+			read("skills/planning-and-design/SKILL.md").replace(/\s+/g, " "),
+			/`references\/artifact-grammar\.md#dod-manifest-intro`/,
+		);
+	});
+});

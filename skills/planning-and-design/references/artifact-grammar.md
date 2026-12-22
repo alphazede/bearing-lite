@@ -203,6 +203,41 @@ specification-only owner gate unless the owner explicitly requests staged
 approvals. The HTML becomes a frozen projection only after integrated owner approval.
 
 
+## DoD Manifest intro
+
+An owner who reads only the first paragraph must know what is about to happen.
+`dod_manifest.lede` is that paragraph. `bluf` follows it in one sentence with
+the decision you ask for. Write both in plain words. `lede` states, in order:
+
+1. the kind of work, such as a code change or a specification revision;
+2. the subject, named as the owner names it;
+3. the deliverable, as "The result is ...";
+4. the main exclusion: what will not happen.
+
+Keep slice counts, plan identifiers and internal names out of it. They belong in
+the sections below. One example for each kind of journey:
+
+- **Code change:** This is a code change to the export screen. It adds a CSV
+  option next to the PDF one. The result is a tested patch, ready to merge. The
+  PDF export does not change.
+- **Specification revision (`journey_type: specification`):** This is a
+  specification revision. It rewrites the ten interface specifications so they
+  agree on message formats. The result is ten updated documents for your
+  approval. No code changes.
+- **Document writing:** This is document writing for new operators. It covers
+  installing, backing up and restoring the service. The result is one guide of
+  about eight pages. The service itself does not change.
+- **Test evidence:** This work collects test evidence for the login limits. It
+  runs the approved cases against the current release. The result is one test
+  report that says which cases passed. Defects it finds are listed, not fixed.
+- **Configuration change:** This is a configuration change on the staging
+  servers. It turns on encrypted backups. The result is a verified restore from
+  an encrypted copy. Production is not touched.
+
+The freeze reports `manifest_intro_unclear` when the two fields name no kind of
+work (`kind_of_work`) or no deliverable (`deliverable`). It is advisory: it looks
+for wording like the above, so read the paragraph yourself before you show it.
+
 ## DoD Manifest content freeze
 
 `implementation.json.dod_manifest` carries reviewable content before the freeze,

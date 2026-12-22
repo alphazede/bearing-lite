@@ -839,6 +839,31 @@ function checkManifestProjection(
 	return findings;
 }
 
+// #277: what is done to the subject, and what the owner ends up with. The kinds
+// and the wording come from the DoD Manifest intro section of artifact-grammar.md.
+const WORK_KIND =
+	/\b(?:(?:code|configuration) change|bug fix|new feature|specification revision|document writing|test evidence|setup|migration|(?:add|build|built|chang|configur|correct|creat|draft|fix|implement|install|migrat|mov|refactor|remov|renam|replac|revis|rewrit|updat|upgrad|writ)(?:e?s?|e?d|ing))\b/i;
+const DELIVERABLE =
+	/\b(?:results? (?:is|are|will be)|results in|deliver(?:s|ed|ables?)?|produc(?:e|es|ed|ing)|you (?:will )?(?:get|have|receive))\b/i;
+
+/**
+ * #277: advisory when the opening does not say what work is about to be done.
+ * Packages from before the planning wave are history and are not presented again.
+ */
+function checkManifestIntro(implementation) {
+	const manifest = implementation?.dod_manifest;
+	if (!isPlain(manifest) || !implementation.journey_settings?.planning_wave)
+		return [];
+	const intro = [manifest.lede, manifest.bluf].filter(isNonEmptyStr).join(" ");
+	const missing = [
+		...(WORK_KIND.test(intro) ? [] : ["kind_of_work"]),
+		...(DELIVERABLE.test(intro) ? [] : ["deliverable"]),
+	];
+	return missing.length
+		? [{ code: "manifest_intro_unclear", missing, blocking: false }]
+		: [];
+}
+
 /**
  * #205: the one planning wave. A draft freeze (before any review) needs a
  * valid session declaration: exactly the profile-enabled specialist sessions
@@ -2172,6 +2197,7 @@ function freeze(dir, { stage = "final" } = {}) {
 			...checkWorkClass(implementation),
 			...checkPlanningRoles(implementation),
 			...checkDuplicateGates(implementation),
+			...checkManifestIntro(implementation),
 			...checkDuplicateGates(seit),
 			...checkIntegrationStepRefs(implementation),
 			...checkSelectedControls(implementation, seit),
@@ -2549,6 +2575,7 @@ module.exports = {
 	waveView,
 	readLiveWave,
 	readyView,
+	checkManifestIntro,
 	checkManifestProjection,
 	checkReviewRounds,
 	checkPlanningWave,
