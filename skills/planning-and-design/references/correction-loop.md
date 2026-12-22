@@ -9,8 +9,16 @@ reconciliation under `planning-assembly.md#author-known-deltas-221` and use
 step 3's mechanical check without spending this round.
 Ordinary MBSE self-quality checks and author repairs happen
 inside its initial assignment; they are not a separate review or this repair round.
-The parent records authority and receipts. Each author repairs its owned content; the Planning Orchestrator repairs final
-planning/design and assembly. Author-known reconciliation carries a zero
+The parent records authority and receipts.
+
+With Reviewer repair enabled (`reviewer_repair.enabled`), the Reviewer repairs
+every validated review finding, including in specialist-owned artifacts, in its
+own review session; the steps below are how that one repair is checked. Never
+relaunch a planning author to apply them. With it disabled, each author repairs
+its owned content and the Planning Orchestrator repairs final planning/design
+and assembly.
+
+Author-known reconciliation carries a zero
 relaunch budget (`0` relaunches): during assembly, the Planning Orchestrator may
 apply purely mechanical ID and hash binding fixes itself, recording each edit in
 an edit record, while any change of meaning returns to the owning author (`mbse`

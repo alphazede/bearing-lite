@@ -120,7 +120,10 @@ exit codes, not narrative logs), open items, and next
 action. Every packet dispatched carries a time target and "at the limit, return
 what you have and list the gaps". An authorized named delta packet applies named findings only, through
 `references/correction-loop.md` and `hooks/correction-delta.cjs`, within its
-existing authority and allowance; specialist-owned rows return to their author,
+existing authority and allowance. With Reviewer repair enabled
+(`reviewer_repair.enabled`), the Reviewer repairs every validated planning
+review finding, including in specialist-owned artifacts, and no author is
+relaunched for it. Otherwise specialist-owned rows return to their author,
 and delta packets let the author fix its own defects found in the delta (never
 forbid self-repair with "nothing else changed").
 This controller author check is not independent review or an extra agent pass.

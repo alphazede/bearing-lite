@@ -1,0 +1,276 @@
+/**
+ * #304: with Reviewer repair enabled, the Reviewer repairs planning review
+ * findings in every reviewed artifact, so the packet's repair paths must cover
+ * them all. Specialist authors are not relaunched to apply review findings.
+ */
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import planPackage from "../hooks/plan-package.cjs";
+import planningReview from "../hooks/planning-review.cjs";
+import { planningSessions } from "./planning-contract-fixture.mjs";
+
+const { evaluatePlanningReview } = planningReview;
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const PLAN = "docs/plans/example";
+const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const CODE = "planning_review_repair_paths_incomplete";
+
+function checkout(t) {
+	const root = mkdtempSync(path.join(tmpdir(), "repair-paths-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	mkdirSync(path.join(root, ".git"));
+	mkdirSync(path.join(root, PLAN), { recursive: true });
+	writeFileSync(
+		path.join(root, PLAN, "review.html"),
+		"<!doctype html><title>DoD</title>",
+	);
+	return root;
+}
+
+const REVIEWED = [
+	`${PLAN}/example-technical-plan.md`,
+	`${PLAN}/design.md`,
+	`${PLAN}/requirements.sdoc`,
+	`${PLAN}/placement.md`,
+	`${PLAN}/seit.json`,
+];
+const ORCHESTRATOR_OWNED = REVIEWED.slice(0, 2);
+const SPECIALIST_OWNED = REVIEWED.slice(2);
+
+/** A planning review packet at the moment before the Reviewer is dispatched. */
+function packet(root, overrides = {}) {
+	const candidate = {
+		candidate_ref: "plan",
+		candidate_revision: "r1",
+		candidate_digest: "d1",
+	};
+	return {
+		plan_dir: path.join(root, PLAN),
+		dod_manifest: { output_name: "review.html" },
+		planning_wave: planningSessions(candidate),
+		candidate,
+		input_digests: REVIEWED.map((file) => ({ path: file, sha256: sha(file) })),
+		reviewer_slots: [
+			{
+				slot_id: "one",
+				primary_route_ref: "independent-route",
+				fallback_route_refs: [],
+			},
+		],
+		round_number: 1,
+		completed_rounds: 0,
+		reviewer_repair: { enabled: true },
+		repair_paths: [...REVIEWED],
+		...overrides,
+	};
+}
+const pending = {
+	outcome: "NEEDS_MORE_EVIDENCE",
+	reason: "review_round_pending",
+};
+const incomplete = (missing_paths) => ({
+	outcome: "NEEDS_MORE_EVIDENCE",
+	reason: "repair_paths_incomplete",
+	missing_paths,
+});
+
+describe("#304 planning review repair paths", () => {
+	it("opens a review whose repair paths cover every reviewed artifact", (t) => {
+		const root = checkout(t);
+		assert.deepEqual(evaluatePlanningReview(packet(root)), pending);
+		for (const repair_paths of [[`${PLAN}/`], [`./${PLAN}/`]]) {
+			assert.deepEqual(
+				evaluatePlanningReview(packet(root, { repair_paths })),
+				pending,
+			);
+		}
+	});
+
+	it("reports the specialist-owned artifacts a packet leaves for their authors", (t) => {
+		const root = checkout(t);
+		assert.deepEqual(
+			evaluatePlanningReview(
+				packet(root, { repair_paths: ORCHESTRATOR_OWNED }),
+			),
+			incomplete([...SPECIALIST_OWNED].sort()),
+		);
+		for (const repair_paths of [undefined, [], "all"]) {
+			assert.deepEqual(
+				evaluatePlanningReview(packet(root, { repair_paths })),
+				incomplete([...REVIEWED].sort()),
+			);
+		}
+		// A path that only shares a prefix does not cover the artifact.
+		assert.deepEqual(
+			evaluatePlanningReview(
+				packet(root, {
+					repair_paths: [...ORCHESTRATOR_OWNED, `${PLAN}/requirements`],
+				}),
+			).reason,
+			"repair_paths_incomplete",
+		);
+	});
+
+	it("counts reviewed artifacts that the candidate digest does not bind", (t) => {
+		const root = checkout(t);
+		assert.deepEqual(
+			evaluatePlanningReview(
+				packet(root, { review_paths: [`${PLAN}/model.svg`] }),
+			),
+			incomplete([`${PLAN}/model.svg`]),
+		);
+		assert.deepEqual(
+			evaluatePlanningReview(
+				packet(root, {
+					journey_type: "specification",
+					requirement_register: "docs/requirements/library.sdoc",
+				}),
+			),
+			incomplete(["docs/requirements/library.sdoc"]),
+		);
+	});
+
+	it("lets a packet hold a source outside the plan read-only, with a reason", (t) => {
+		const root = checkout(t);
+		const standard = "docs/standards/published.md";
+		const input_digests = [
+			...packet(root).input_digests,
+			{ path: standard, sha256: sha(standard) },
+		];
+		const hold = (row) =>
+			evaluatePlanningReview(
+				packet(root, { input_digests, repair_exclusions: [row] }),
+			);
+		assert.deepEqual(
+			hold({ path: standard, reason: "Published standard" }),
+			pending,
+		);
+		assert.deepEqual(hold({ path: standard }), incomplete([standard]));
+		// The plan's own artifacts cannot be held back for their author.
+		assert.deepEqual(
+			evaluatePlanningReview(
+				packet(root, {
+					repair_paths: REVIEWED.slice(0, -1),
+					repair_exclusions: [
+						{ path: `${PLAN}/seit.json`, reason: "Owned by integration_test" },
+					],
+				}),
+			),
+			incomplete([`${PLAN}/seit.json`]),
+		);
+	});
+
+	it("does not check repair paths when Reviewer repair is not enabled", (t) => {
+		const root = checkout(t);
+		for (const reviewer_repair of [undefined, { enabled: false }]) {
+			assert.deepEqual(
+				evaluatePlanningReview(
+					packet(root, { reviewer_repair, repair_paths: undefined }),
+				),
+				pending,
+			);
+		}
+	});
+
+	it("does not reopen a review that already ran", (t) => {
+		const root = checkout(t);
+		const base = packet(root, { repair_paths: ORCHESTRATOR_OWNED });
+		const done = {
+			...base,
+			completed_rounds: 1,
+			receipts: [
+				{
+					slot_id: "one",
+					selected_route_ref: "independent-route",
+					...base.candidate,
+					independent: true,
+					findings_isolated: true,
+					verdict: "ACCEPT",
+				},
+			],
+			aggregation_complete: true,
+			aggregated_repairs: 0,
+		};
+		assert.deepEqual(evaluatePlanningReview(done), {
+			outcome: "PASS",
+			reason: "review_aggregated",
+		});
+	});
+
+	it("names the gap at the freeze from the frozen profile, without blocking", (t) => {
+		const root = checkout(t);
+		const dir = path.join(root, PLAN);
+		const freezeWith = (enabled, review) => {
+			const bytes = JSON.stringify(review);
+			writeFileSync(path.join(dir, "planning-review.json"), bytes);
+			writeFileSync(
+				path.join(dir, "implementation.json"),
+				JSON.stringify({
+					profile_freeze: { snapshot: { reviewer_repair: { enabled } } },
+					journey_settings: {
+						planning_wave: {
+							review_receipt: {
+								path: "planning-review.json",
+								sha256: sha(bytes),
+							},
+						},
+					},
+				}),
+			);
+			writeFileSync(path.join(dir, "seit.json"), "{}");
+			return planPackage
+				.freeze(dir)
+				.findings.filter((finding) => finding.code === CODE);
+		};
+		// The packet itself does not say that Reviewer repair was enabled.
+		const { reviewer_repair: _, ...review } = packet(root, {
+			repair_paths: ORCHESTRATOR_OWNED,
+		});
+		assert.deepEqual(freezeWith(true, review), [
+			{
+				code: CODE,
+				missing_paths: [...SPECIALIST_OWNED].sort(),
+				blocking: false,
+			},
+		]);
+		assert.deepEqual(freezeWith(false, review), []);
+		assert.deepEqual(
+			freezeWith(true, { ...review, repair_paths: REVIEWED }),
+			[],
+		);
+	});
+
+	it("states one precedence rule wherever review findings are routed", () => {
+		const flat = (rel) =>
+			readFileSync(path.join(ROOT, rel), "utf8").replace(/\s+/g, " ");
+		const rule =
+			/With Reviewer repair enabled(?: \(`reviewer_repair\.enabled`\))?, the Reviewer repairs (?:every|all) validated (?:planning )?review findings?, including (?:findings )?in specialist-owned artifacts/;
+		for (const rel of [
+			"skills/planning-and-design/SKILL.md",
+			"skills/planning-and-design/references/correction-loop.md",
+			"skills/bearing-lite/references/planning-assembly.md",
+			"skills/reviewer/SKILL.md",
+		]) {
+			assert.match(flat(rel), rule, rel);
+		}
+		const assembly = flat(
+			"skills/bearing-lite/references/planning-assembly.md",
+		);
+		assert.match(
+			assembly,
+			/never relaunch a planning author to apply review findings/,
+		);
+		assert.match(assembly, /repair_paths_incomplete/);
+	});
+});
