@@ -417,7 +417,9 @@ one review, one repair). It runs only when the owner requested it at this bounda
 `review-policy.md`; `hooks/planning-review.cjs` `evaluatePlanningReview()` keeps
 it closed until the rendered Manifest exists (`manifest_not_generated`). When not
 requested, record `review_requested: false` with zero reviews and no receipt;
-never dispatch, forge, or infer a reviewer from the package. Implementation
+never dispatch, forge, or infer a reviewer from the package. Record a further
+round only when the owner approved it, as
+[review policy](review-policy.md#extra-rounds-the-owner-approves) describes. Implementation
 review and assurance follow `assurance-policy.md`: `max_assurance_rounds` is 1
 per declared phase or wave-end, one review may authorize one repair verified
 deterministically without another review; the original review packet may preauthorize

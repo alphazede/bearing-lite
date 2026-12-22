@@ -42,6 +42,7 @@ const { evaluate: evaluateReadySet } = require("./ready-set.cjs");
 const {
 	POLICY: REVIEW_POLICY,
 	planningSessionsVerdict,
+	authorizedReviewRounds,
 	evaluatePlanningReview,
 	repoRoot,
 	sameCandidate,
@@ -488,9 +489,14 @@ function declaredFrozenHashArtifacts(dir, seit, implementation) {
 		: []) {
 		addIfInDir(input?.path);
 	}
-	addIfInDir(
-		implementation?.journey_settings?.planning_wave?.review_receipt?.path,
-	);
+	const wave = implementation?.journey_settings?.planning_wave;
+	const extraRounds = wave?.owner_authorized_rounds;
+	for (const round of [
+		wave,
+		...(Array.isArray(extraRounds) ? extraRounds : []),
+	]) {
+		addIfInDir(round?.review_receipt?.path);
+	}
 	return declared;
 }
 
@@ -961,7 +967,11 @@ function checkWaveClosure(
 				code: "planning_wave_repair_limit",
 				recorded: wave.repairs ?? null,
 			});
-		if (wave.review_receipt !== undefined || wave.repair !== undefined) {
+		if (
+			wave.review_receipt !== undefined ||
+			wave.repair !== undefined ||
+			wave.owner_authorized_rounds !== undefined
+		) {
 			push({
 				code: "planning_wave_review_invalid",
 				reason: "unrequested_review_evidence",
@@ -999,86 +1009,191 @@ function checkWaveClosure(
 			recorded: wave.reviews ?? null,
 		});
 	}
-	const invalidReview = (reason) =>
+	const extraRounds = wave.owner_authorized_rounds ?? [];
+	if (!Array.isArray(extraRounds)) {
+		push({
+			code: "planning_wave_review_invalid",
+			reason: "owner_authorized_rounds_invalid",
+		});
+		return;
+	}
+	const rounds = [wave, ...extraRounds];
+	const allowedRounds = authorizedReviewRounds(extraRounds);
+	if (allowedRounds < rounds.length) {
+		push({
+			code: "planning_wave_review_invalid",
+			reason: "review_round_limit",
+			round_number: allowedRounds + 1,
+		});
+		return;
+	}
+	const pushFor = (index) => (finding) =>
+		push({
+			...finding,
+			...(extraRounds.length ? { round_number: index + 1 } : {}),
+		});
+	const reviews = rounds.map((round, index) =>
+		readReviewReceipt(dir, round.review_receipt, pushFor(index)),
+	);
+	let returns;
+	rounds.forEach((round, index) => {
+		const isLast = index === rounds.length - 1;
+		const review = reviews[index];
+		// #303: specialists return once unless an extra round records new returns.
+		const ownReturns = index === 0 || round.sessions !== undefined;
+		if (ownReturns)
+			returns = {
+				wave: { ...round, required_sessions: wave.required_sessions },
+				basis: { ...review, repairs: [] },
+			};
+		if (review) {
+			checkReviewRound(review, {
+				round,
+				index,
+				ownReturns,
+				returns,
+				closing: isLast
+					? wave.closing_candidate
+					: reviews[index + 1]?.candidate,
+				authorized: extraRounds.slice(0, index),
+				superseded:
+					!isLast && !sameCandidate(review.candidate, wave.closing_candidate),
+				isLatest,
+				dir,
+				correctionId,
+				push: pushFor(index),
+			});
+		}
+		if (round.repairs === 1) returns.basis.repairs.push(round.repair);
+	});
+}
+
+/** Returns the digest-pinned review record, or undefined after a finding. */
+function readReviewReceipt(dir, ref, push) {
+	const invalid = (reason) => {
 		push({ code: "planning_wave_review_invalid", reason });
-	const ref = wave.review_receipt;
-	let review;
+	};
 	if (
 		!ref ||
 		typeof ref.path !== "string" ||
 		!ref.path ||
 		!/^[0-9a-f]{64}$/.test(ref.sha256)
-	) {
-		invalidReview("receipt_missing");
-	} else {
-		try {
-			const root = fs.realpathSync(dir);
-			const file = fs.realpathSync(path.resolve(root, ref.path));
-			if (path.isAbsolute(ref.path) || !file.startsWith(root + path.sep)) {
-				invalidReview("receipt_path_invalid");
-			} else {
-				const bytes = withRegularFile(file, fs.readFileSync);
-				if (sha256(bytes) !== ref.sha256)
-					invalidReview("receipt_digest_mismatch");
-				else review = JSON.parse(bytes);
-			}
-		} catch {
-			invalidReview("receipt_unreadable");
-		}
+	)
+		return invalid("receipt_missing");
+	try {
+		const root = fs.realpathSync(dir);
+		const file = fs.realpathSync(path.resolve(root, ref.path));
+		if (path.isAbsolute(ref.path) || !file.startsWith(root + path.sep))
+			return invalid("receipt_path_invalid");
+		const bytes = withRegularFile(file, fs.readFileSync);
+		if (sha256(bytes) !== ref.sha256) return invalid("receipt_digest_mismatch");
+		return JSON.parse(bytes) || invalid("receipt_invalid");
+	} catch {
+		return invalid("receipt_unreadable");
 	}
-	if (review) {
-		const historical =
-			!isLatest ||
-			(wave.repairs === 1 &&
-				sameCandidate(wave.repair?.from_candidate, review.candidate) &&
-				sameCandidate(wave.repair?.to_candidate, wave.closing_candidate));
-		let result;
-		try {
-			result = evaluatePlanningReview(
-				{ ...review, plan_dir: dir },
-				{ historical },
-			);
-		} catch {
-			result = { outcome: "FAIL", reason: "receipt_invalid" };
-		}
-		if (result.outcome !== "PASS") invalidReview(result.reason);
-		else if (
-			correctionId === null
-				? review.correction_id !== undefined
-				: review.correction_id !== correctionId
-		) {
-			invalidReview("correction_id_mismatch");
-		} else if (
-			!review.receipts.every((receipt) =>
-				["ACCEPT", "PASS", "REPAIR_REQUIRED"].includes(receipt.verdict),
-			)
-		) {
-			invalidReview("reviewer_receipt_pending");
-		}
-		// Keep the original review and specialist provenance, even after repair.
-		if (
-			!isDeepStrictEqual(
-				wave.required_sessions,
-				review.planning_wave?.required_sessions,
-			) ||
-			!isDeepStrictEqual(wave.sessions, review.planning_wave?.sessions) ||
-			!isDeepStrictEqual(
-				wave.closing_returns ?? null,
-				review.planning_wave?.closing_returns ?? null,
-			) ||
-			!isDeepStrictEqual(
-				wave.external_closures ?? null,
-				review.planning_wave?.external_closures ?? null,
-			) ||
-			!isDeepStrictEqual(
-				wave.edit_records ?? null,
-				review.planning_wave?.edit_records ?? null,
-			)
-		) {
-			push({ code: "planning_wave_session_provenance_mismatch" });
-		}
+}
+
+/** One review round: its receipt, specialist provenance, and repair lineage. */
+function checkReviewRound(
+	review,
+	{
+		round,
+		index,
+		ownReturns,
+		returns,
+		closing,
+		authorized,
+		superseded,
+		isLatest,
+		dir,
+		correctionId,
+		push,
+	},
+) {
+	const invalidReview = (reason) =>
+		push({ code: "planning_wave_review_invalid", reason });
+	if (
+		index > 0 &&
+		(!Number.isInteger(round.repairs) ||
+			round.repairs < 0 ||
+			round.repairs > REVIEW_POLICY.aggregated_repairs_max)
+	) {
+		push({
+			code: "planning_wave_repair_limit",
+			recorded: round.repairs ?? null,
+		});
+	}
+	const repair = round.repair;
+	const historical =
+		!isLatest ||
+		superseded ||
+		(round.repairs === 1 &&
+			sameCandidate(repair?.from_candidate, review.candidate) &&
+			sameCandidate(repair?.to_candidate, closing));
+	let result;
+	try {
+		result = evaluatePlanningReview(
+			{
+				...review,
+				plan_dir: dir,
+				// The wave record holds the owner's decisions, not the receipt.
+				owner_authorized_rounds: authorized,
+				session_basis: ownReturns ? undefined : returns.basis,
+			},
+			{ historical },
+		);
+	} catch {
+		result = { outcome: "FAIL", reason: "receipt_invalid" };
+	}
+	const decisions = (rows) =>
+		Array.isArray(rows)
+			? rows.map((row) => [row?.round_number, row?.owner_decision])
+			: rows;
+	if (index > 0 && review.round_number !== index + 1)
+		invalidReview("review_round_mismatch");
+	else if (result.outcome !== "PASS") invalidReview(result.reason);
+	else if (
+		review.owner_authorized_rounds !== undefined &&
+		!isDeepStrictEqual(
+			decisions(review.owner_authorized_rounds),
+			decisions(authorized),
+		)
+	)
+		invalidReview("owner_authorization_mismatch");
+	else if (
+		correctionId === null
+			? review.correction_id !== undefined
+			: review.correction_id !== correctionId
+	) {
+		invalidReview("correction_id_mismatch");
+	} else if (
+		!review.receipts.every((receipt) =>
+			["ACCEPT", "PASS", "REPAIR_REQUIRED"].includes(receipt.verdict),
+		)
+	) {
+		invalidReview("reviewer_receipt_pending");
+	}
+	// Keep the original review and specialist provenance, even after repair.
+	if (
+		[
+			"required_sessions",
+			"sessions",
+			"closing_returns",
+			"external_closures",
+			"edit_records",
+		].some(
+			(key) =>
+				!isDeepStrictEqual(
+					returns.wave[key] ?? null,
+					review.planning_wave?.[key] ?? null,
+				),
+		)
+	) {
+		push({ code: "planning_wave_session_provenance_mismatch" });
+	}
+	if (ownReturns) {
 		const sessionVerdict = planningSessionsVerdict(
-			wave,
+			returns.wave,
 			review.candidate,
 			review.input_digests,
 			{ dir, historical },
@@ -1091,24 +1206,21 @@ function checkWaveClosure(
 						: "planning_wave_sessions_incomplete",
 			});
 		}
-		const repair = wave.repair;
-		if (
-			Number(review.aggregated_repairs || 0) !== 0 ||
-			(Array.isArray(review.receipts) &&
-				review.receipts.some(
-					(receipt) => receipt?.verdict === "REPAIR_REQUIRED",
-				) &&
-				wave.repairs !== 1) ||
-			(wave.repairs === 0
-				? !sameCandidate(closing, review.candidate) || repair !== undefined
-				: !sameCandidate(repair?.from_candidate, review.candidate) ||
-					!sameCandidate(repair?.to_candidate, closing) ||
-					repair?.deterministic_gate !== "PASS")
-		) {
-			push({ code: "planning_wave_repair_lineage_invalid" });
-		}
-	} else if (review !== undefined) {
-		invalidReview("receipt_invalid");
+	}
+	if (
+		Number(review.aggregated_repairs || 0) !== 0 ||
+		(Array.isArray(review.receipts) &&
+			review.receipts.some(
+				(receipt) => receipt?.verdict === "REPAIR_REQUIRED",
+			) &&
+			round.repairs !== 1) ||
+		(round.repairs === 0
+			? !sameCandidate(closing, review.candidate) || repair !== undefined
+			: !sameCandidate(repair?.from_candidate, review.candidate) ||
+				!sameCandidate(repair?.to_candidate, closing) ||
+				repair?.deterministic_gate !== "PASS")
+	) {
+		push({ code: "planning_wave_repair_lineage_invalid" });
 	}
 }
 

@@ -60,6 +60,33 @@
         }
       }
     },
+    "ownerAuthorizedRounds": {
+      "type": "array",
+      "minItems": 1,
+      "description": "#303: planning review rounds the owner approved beyond the budgeted one, in order from round 2. Each names its owner decision and carries its own review receipt and at most one verified repair. The budgeted round stays in reviews, repairs, review_receipt and repair. sessions is present only when specialists returned again for that round.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["round_number", "owner_decision", "review_receipt", "repairs"],
+        "properties": {
+          "round_number": { "type": "integer", "minimum": 2 },
+          "owner_decision": { "type": "string", "minLength": 1, "pattern": "\\S" },
+          "review_receipt": { "$ref": "#/$defs/planningInputDigest" },
+          "repairs": { "type": "integer", "minimum": 0, "maximum": 1 },
+          "repair": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from_candidate", "to_candidate", "deterministic_gate"],
+            "properties": {
+              "from_candidate": { "$ref": "#/$defs/planningCandidate" },
+              "to_candidate": { "$ref": "#/$defs/planningCandidate" },
+              "deterministic_gate": { "const": "PASS" }
+            }
+          },
+          "sessions": { "type": "array", "items": { "type": "object" } }
+        }
+      }
+    },
     "planningInputDigest": {
       "type": "object",
       "additionalProperties": false,
@@ -635,7 +662,7 @@
         "planning_wave": {
           "type": "object",
           "additionalProperties": true,
-          "description": "The planning wave: declared profile-enabled specialist sessions this task needs (possibly none; final Planning and Design is the Planning Orchestrator's own procedure, not a session). At final freeze: preserved ready session returns, closing identity, deterministic closure, and, only when the owner requested planning review, the original digest-pinned planning-review input record with optional one-repair lineage. review_requested false records an unrequested review with zero reviews and no receipt. No second review.",
+          "description": "The planning wave: declared profile-enabled specialist sessions this task needs (possibly none; final Planning and Design is the Planning Orchestrator's own procedure, not a session). At final freeze: preserved ready session returns, closing identity, deterministic closure, and, only when the owner requested planning review, the original digest-pinned planning-review input record with optional one-repair lineage. review_requested false records an unrequested review with zero reviews and no receipt. A further review round needs an owner_authorized_rounds entry.",
           "required": [
             "required_sessions"
           ],
@@ -648,7 +675,7 @@
               "reviews": { "const": 0 },
               "repairs": { "const": 0 }
             },
-            "not": { "anyOf": [ { "required": ["review_receipt"] }, { "required": ["repair"] } ] }
+            "not": { "anyOf": [ { "required": ["review_receipt"] }, { "required": ["repair"] }, { "required": ["owner_authorized_rounds"] } ] }
           },
           "properties": {
             "review_requested": {
@@ -742,6 +769,9 @@
               "type": "string",
               "pattern": "^[0-9a-f]{64}$"
             },
+            "owner_authorized_rounds": {
+              "$ref": "#/$defs/ownerAuthorizedRounds"
+            },
             "review_receipt": {
               "$ref": "#/$defs/planningInputDigest",
               "description": "Plan-directory-relative path and SHA-256 of the immutable completed planning-review input JSON, including independent Reviewer returns."
@@ -791,7 +821,7 @@
                 "reviews": { "const": 0 },
                 "repairs": { "const": 0 }
               },
-              "not": { "anyOf": [ { "required": ["review_receipt"] }, { "required": ["repair"] } ] }
+              "not": { "anyOf": [ { "required": ["review_receipt"] }, { "required": ["repair"] }, { "required": ["owner_authorized_rounds"] } ] }
             },
             "properties": {
               "correction_id": { "type": "string", "minLength": 1 },
@@ -852,6 +882,7 @@
               "repairs": { "type": "integer", "minimum": 0, "maximum": 1 },
               "closure": { "const": "deterministic_PASS" },
               "candidate_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+              "owner_authorized_rounds": { "$ref": "#/$defs/ownerAuthorizedRounds" },
               "review_receipt": { "$ref": "#/$defs/planningInputDigest" },
               "closing_candidate": { "$ref": "#/$defs/planningCandidate" },
               "repair": {

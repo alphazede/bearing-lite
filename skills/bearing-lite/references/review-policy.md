@@ -60,9 +60,42 @@ Lifecycle binding in the approved profile snapshot. It lists unique abstract `sl
 `primary_route_ref`, and ordered `fallback_route_refs`. Each receipt records a
 distinct selected route from its slot. All receipts bind to the same non-empty
 candidate ref, revision, and digest. Exhausting any slot
-returns `FAIL_ROUND`. Candidate or independence mismatch, a second round or
-repair, or a missing deterministic PASS after repair returns `HALT`. Automatic
-confirmation or rereview returns `OWNER_AMENDMENT_REQUIRED`.
+returns `FAIL_ROUND`. Candidate or independence mismatch, a second repair in a
+round, a round the owner did not authorize, or a missing deterministic PASS
+after repair returns `HALT`. Automatic confirmation or rereview returns
+`OWNER_AMENDMENT_REQUIRED`.
+
+## Extra rounds the owner approves
+
+The budget stays one round. Only the owner can approve another, as a class C
+decision (`owner-stops.md`). A repair or a finding never does, and a delegate
+only when the owner expressly gave them review budgets. Record each approved round in order in `planning_wave.owner_authorized_rounds[]`,
+or on the `planning_corrections[]` entry it belongs to:
+
+```json
+{
+  "round_number": 2,
+  "owner_decision": "OD-14",
+  "review_receipt": { "path": "gate-evidence/planning-review-2.json", "sha256": "<64 hex>" },
+  "repairs": 1,
+  "repair": { "from_candidate": {}, "to_candidate": {}, "deterministic_gate": "PASS" }
+}
+```
+
+- `reviews`, `repairs`, `review_receipt` and `repair` on the wave keep
+  describing round 1. Do not add the extra rounds to those counts.
+- Each round reviews the candidate the previous round closed on. The last round
+  closes on `closing_candidate`.
+- Each receipt is that round's own review record, with `round_number` and
+  `completed_rounds` set to the round. Keep earlier receipts unchanged.
+- Specialists do not return again for a repaired candidate. If one did, put that
+  round's complete `sessions` on its entry.
+
+To open an extra round, give `evaluatePlanningReview()` the same
+`owner_authorized_rounds` and, when specialists did not return again,
+`session_basis`: the `candidate` and `input_digests` they returned for, and the
+`repairs` since, in order. A round without an owner decision returns
+`review_round_limit`, before review and at the final freeze.
 
 This gate reviews planning artifacts before dispatch. It never invokes a
 reviewer. Implementation assurance remains governed separately by

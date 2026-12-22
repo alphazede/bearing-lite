@@ -517,6 +517,34 @@ function planningSessionsVerdict(
 	return null;
 }
 
+/**
+ * #303: the last review round the owner has allowed. Each round beyond the
+ * budget needs its own row, numbered in sequence and naming the owner decision.
+ */
+function authorizedReviewRounds(rows) {
+	let allowed = POLICY.review_rounds;
+	for (const row of Array.isArray(rows) ? rows : []) {
+		if (row?.round_number !== allowed + 1 || !nonempty(row.owner_decision))
+			break;
+		allowed += 1;
+	}
+	return allowed;
+}
+
+/** #303: verified repairs link the candidate the sessions returned for to this one. */
+function repairsReach(basis, candidate) {
+	let at = basis.candidate;
+	for (const repair of Array.isArray(basis.repairs) ? basis.repairs : []) {
+		if (
+			!sameCandidate(repair?.from_candidate, at) ||
+			repair.deterministic_gate !== "PASS"
+		)
+			return false;
+		at = repair.to_candidate;
+	}
+	return sameCandidate(at, candidate);
+}
+
 function evaluatePlanningReview(input, { historical = false } = {}) {
 	if (!input || typeof input !== "object" || Array.isArray(input)) {
 		return {
@@ -550,11 +578,21 @@ function evaluatePlanningReview(input, { historical = false } = {}) {
 		};
 	}
 	// #205: the review never opens while a declared planning session is out.
+	// #303: an extra round reviews a repaired candidate; session_basis names the
+	// reviewed candidate the sessions returned for and the repairs since.
+	const basis =
+		input.round_number > POLICY.review_rounds ? input.session_basis : undefined;
+	if (basis && !repairsReach(basis, input.candidate)) {
+		return {
+			outcome: "NEEDS_MORE_EVIDENCE",
+			reason: "planning_sessions_incomplete",
+		};
+	}
 	const sessions = planningSessionsVerdict(
 		input.planning_wave,
-		input.candidate,
-		input.input_digests,
-		{ dir: input.plan_dir, historical },
+		basis ? basis.candidate : input.candidate,
+		basis ? basis.input_digests : input.input_digests,
+		{ dir: input.plan_dir, historical: historical || Boolean(basis) },
 	);
 	if (sessions) return sessions;
 	const slots = Array.isArray(input.reviewer_slots) ? input.reviewer_slots : [];
@@ -584,16 +622,20 @@ function evaluatePlanningReview(input, { historical = false } = {}) {
 			reason: "reviewer_slot_exhausted",
 		};
 	}
+	const allowedRounds = authorizedReviewRounds(input.owner_authorized_rounds);
+	const round = input.round_number;
 	if (
-		input.round_number !== 1 ||
-		input.completed_rounds > POLICY.review_rounds
+		!Number.isInteger(round) ||
+		round < 1 ||
+		round > allowedRounds ||
+		input.completed_rounds > allowedRounds
 	) {
 		return { outcome: "HALT", reason: "review_round_limit" };
 	}
-	if (input.completed_rounds === 0) {
+	if (input.completed_rounds === round - 1) {
 		return { outcome: "NEEDS_MORE_EVIDENCE", reason: "review_round_pending" };
 	}
-	if (input.completed_rounds !== POLICY.review_rounds) {
+	if (input.completed_rounds !== round) {
 		return {
 			outcome: "OWNER_AMENDMENT_REQUIRED",
 			reason: "review_round_invalid",
@@ -602,7 +644,7 @@ function evaluatePlanningReview(input, { historical = false } = {}) {
 	if (
 		POLICY.automatic_rereview === "prohibited" &&
 		(input.automatic_rereview_requested === true ||
-			input.review_after_repair === true)
+			(input.review_after_repair === true && round <= POLICY.review_rounds))
 	) {
 		return {
 			outcome: "OWNER_AMENDMENT_REQUIRED",
@@ -661,6 +703,7 @@ function evaluatePlanningReview(input, { historical = false } = {}) {
 
 module.exports = {
 	POLICY,
+	authorizedReviewRounds,
 	evaluatePlanningReview,
 	planningSessionsVerdict,
 	repoRoot,
