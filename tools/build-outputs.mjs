@@ -19,6 +19,7 @@ import {
 	lstatSync,
 	mkdirSync,
 	openSync,
+	realpathSync,
 	renameSync,
 	rmSync,
 	unlinkSync,
@@ -292,10 +293,20 @@ function main() {
 
 export { clean, record };
 
-if (
-	process.argv[1] &&
-	path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+// import.meta.url is the real path; argv[1] may run through a symlinked path.
+const invoked = (() => {
+	if (!process.argv[1]) return false;
+	try {
+		return (
+			realpathSync(path.resolve(process.argv[1])) ===
+			realpathSync(fileURLToPath(import.meta.url))
+		);
+	} catch {
+		return false;
+	}
+})();
+
+if (invoked) {
 	try {
 		process.stdout.write(`${JSON.stringify(main(), null, 2)}\n`);
 	} catch (error) {
