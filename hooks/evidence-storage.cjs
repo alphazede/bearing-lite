@@ -8,6 +8,7 @@
  * tools/build-outputs.mjs writes. It never writes or deletes anything.
  */
 
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { parseArgs } = require("node:util");
@@ -16,16 +17,43 @@ const DEFAULT_MAX_MB = 25;
 const MB = 1024 * 1024;
 /** One JSON file per recorded output, kept inside the build root. */
 const RECORDS_DIR = ".bearing-build-outputs";
+const SHA256_HEX = /^[0-9a-f]{64}$/i;
+const SAFE_OPEN_READ =
+	fs.constants.O_RDONLY |
+	(fs.constants.O_NOFOLLOW || 0) |
+	(fs.constants.O_NONBLOCK || 0);
+
+function typedError(code, message) {
+	const error = new Error(message);
+	error.code = code;
+	return error;
+}
 
 function maxBytes(megabytes) {
 	const limit = Number(megabytes ?? DEFAULT_MAX_MB);
-	if (!Number.isFinite(limit) || limit <= 0)
+	const bytes = limit * MB;
+	if (!Number.isFinite(limit) || limit <= 0 || !Number.isFinite(bytes))
 		throw new Error("the size limit must be a positive number of megabytes");
-	return limit * MB;
+	return bytes;
 }
 
 /** Links are not followed: a link stores a path, not the file behind it. */
 function checkDirectory(dir, limit, report) {
+	let rootStat;
+	try {
+		rootStat = fs.lstatSync(dir);
+	} catch (error) {
+		report.findings.push({
+			path: dir,
+			code: "unreadable_directory",
+			detail: error.code,
+		});
+		return;
+	}
+	if (rootStat.isDirectory() && path.basename(dir) === "node_modules") {
+		report.findings.push({ path: dir, code: "node_modules_directory" });
+		return;
+	}
 	let entries;
 	try {
 		entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -46,11 +74,25 @@ function checkDirectory(dir, limit, report) {
 			else checkDirectory(abs, limit, report);
 			continue;
 		}
-		const { size } = fs.lstatSync(abs);
+		let stat;
+		try {
+			stat = fs.lstatSync(abs);
+		} catch (error) {
+			report.findings.push({
+				path: abs,
+				code: "unreadable_entry",
+				detail: error.code,
+			});
+			continue;
+		}
 		report.files += 1;
-		report.bytes += size;
-		if (size > limit)
-			report.findings.push({ path: abs, code: "file_over_limit", bytes: size });
+		report.bytes += stat.size;
+		if (stat.size > limit)
+			report.findings.push({
+				path: abs,
+				code: "file_over_limit",
+				bytes: stat.size,
+			});
 	}
 }
 
@@ -89,61 +131,225 @@ function resolveBuildRoot(buildRoot) {
 
 /** An output path as recorded: relative, inside the root, never the root. */
 function outputPath(rel) {
-	const clean = typeof rel === "string" ? path.normalize(rel) : "";
-	const parts = clean.split(path.sep).filter(Boolean);
 	if (
-		!rel ||
+		typeof rel !== "string" ||
+		!rel.trim() ||
+		rel.includes("\0") ||
+		rel.includes("\\") ||
+		path.isAbsolute(rel)
+	)
+		throw new Error(`the output must be a path inside the build root: ${rel}`);
+	if (rel.split("/").includes(".."))
+		throw new Error(`the output must be a path inside the build root: ${rel}`);
+	const clean = path.normalize(rel);
+	const parts = clean.split(path.sep).filter((part) => part && part !== ".");
+	if (
+		!parts.length ||
 		path.isAbsolute(clean) ||
-		clean === "." ||
 		parts[0] === ".." ||
-		parts[0] === RECORDS_DIR
+		parts[0] === RECORDS_DIR ||
+		parts.some((part) => part === "." || part === "..")
 	)
 		throw new Error(`the output must be a path inside the build root: ${rel}`);
 	return parts.join(path.sep);
 }
 
+/** Returns the records directory path if present and ordinary, null if absent. */
+function checkRecordDir(root) {
+	const dir = path.join(root, RECORDS_DIR);
+	const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+	if (!stat) return null;
+	if (stat.isSymbolicLink() || !stat.isDirectory())
+		throw new Error(
+			`the build-output records directory must be an ordinary directory: ${dir}`,
+		);
+	return dir;
+}
+
+function fileDigest(file) {
+	const hash = crypto.createHash("sha256");
+	const chunk = Buffer.alloc(1024 * 1024);
+	const fd = fs.openSync(file, SAFE_OPEN_READ);
+	try {
+		const stat = fs.fstatSync(fd);
+		if (!stat.isFile())
+			throw typedError(
+				"unsupported_file_type",
+				`unsupported file type: ${file}`,
+			);
+		for (;;) {
+			const read = fs.readSync(fd, chunk, 0, chunk.length, null);
+			if (!read) return hash.digest("hex");
+			hash.update(chunk.subarray(0, read));
+		}
+	} finally {
+		fs.closeSync(fd);
+	}
+}
+
+/** Digest of a file or tree: names, link targets and file contents. */
+function measure(abs) {
+	const hash = crypto.createHash("sha256");
+	const total = { files: 0, bytes: 0 };
+	const add = (...fields) => hash.update(`${JSON.stringify(fields)}\n`);
+	const walk = (item, rel) => {
+		const stat = fs.lstatSync(item);
+		if (stat.isDirectory()) {
+			add("directory", rel);
+			for (const name of fs.readdirSync(item).sort())
+				walk(path.join(item, name), `${rel}/${name}`);
+			return;
+		}
+		if (stat.isFile()) {
+			total.files += 1;
+			total.bytes += stat.size;
+			add("file", rel, fileDigest(item));
+			return;
+		}
+		if (stat.isSymbolicLink()) {
+			total.files += 1;
+			add("link", rel, fs.readlinkSync(item));
+			return;
+		}
+		throw typedError("unsupported_file_type", `unsupported file type: ${item}`);
+	};
+	walk(abs, "");
+	return { ...total, sha256: hash.digest("hex") };
+}
+
+/** True when any component between the root and the output is a link. */
+function crossesLink(root, rel) {
+	let current = root;
+	for (const part of rel.split(path.sep)) {
+		current = path.join(current, part);
+		if (fs.lstatSync(current).isSymbolicLink()) return true;
+	}
+	return false;
+}
+
+function readOrdinaryRecordText(file) {
+	const lstat = fs.lstatSync(file);
+	if (!lstat.isFile() || lstat.nlink !== 1)
+		throw new Error(
+			`the build-output record must be an ordinary file: ${file}`,
+		);
+	const fd = fs.openSync(file, SAFE_OPEN_READ);
+	try {
+		const fstat = fs.fstatSync(fd);
+		if (!fstat.isFile() || fstat.nlink !== 1)
+			throw new Error(
+				`the build-output record must be an ordinary file: ${file}`,
+			);
+		return fs.readFileSync(fd, "utf8");
+	} finally {
+		fs.closeSync(fd);
+	}
+}
+
 function readRecord(file) {
-	const record = JSON.parse(fs.readFileSync(file, "utf8"));
-	const named = [record.slice, record.output].every(
-		(value) => typeof value === "string" && value,
-	);
-	if (!named || !Number.isFinite(record.recorded_at))
+	const record = JSON.parse(readOrdinaryRecordText(file));
+	const isObject =
+		record !== null && typeof record === "object" && !Array.isArray(record);
+	const named =
+		isObject &&
+		[record.slice, record.output].every(
+			(value) => typeof value === "string" && value.trim().length > 0,
+		);
+	const validFields =
+		named &&
+		typeof record.recorded_at === "number" &&
+		Number.isFinite(record.recorded_at) &&
+		typeof record.sha256 === "string" &&
+		SHA256_HEX.test(record.sha256) &&
+		Number.isSafeInteger(record.bytes) &&
+		record.bytes >= 0 &&
+		Number.isSafeInteger(record.files) &&
+		record.files >= 0;
+	if (!validFields)
 		throw new Error(`the build-output record is malformed: ${file}`);
-	return { ...record, path: outputPath(record.path), record: file };
+	return {
+		...record,
+		sha256: record.sha256.toLowerCase(),
+		path: outputPath(record.path),
+		record: file,
+	};
+}
+
+function validateOutputSet(records) {
+	const seenPaths = new Set();
+	const seenTimestamps = new Set();
+	const within = (child, parent) => child.startsWith(parent + path.sep);
+	for (let i = 0; i < records.length; i += 1) {
+		const current = records[i];
+		if (seenPaths.has(current.path))
+			throw new Error(`duplicate build-output record path: ${current.path}`);
+		seenPaths.add(current.path);
+		const stampKey = `${current.slice}\0${current.output}\0${current.recorded_at}`;
+		if (seenTimestamps.has(stampKey))
+			throw new Error(
+				`duplicate recorded_at timestamp for ${current.slice}/${current.output}`,
+			);
+		seenTimestamps.add(stampKey);
+		for (let j = i + 1; j < records.length; j += 1) {
+			const other = records[j];
+			if (within(current.path, other.path) || within(other.path, current.path))
+				throw new Error(
+					`overlapping build-output records: ${current.path} and ${other.path}`,
+				);
+		}
+	}
 }
 
 /** Every recorded output, oldest first; `present` tells whether it exists. */
 function readOutputs(root) {
-	const dir = path.join(root, RECORDS_DIR);
-	let names;
+	const dir = checkRecordDir(root);
+	if (!dir) return [];
+	const names = fs.readdirSync(dir).filter((name) => name.endsWith(".json"));
+	const records = names.map((name) => {
+		const record = readRecord(path.join(dir, name));
+		const abs = path.resolve(root, record.path);
+		if (abs === root || !abs.startsWith(root + path.sep))
+			throw new Error(
+				`the output must be a path inside the build root: ${record.path}`,
+			);
+		const present = Boolean(fs.lstatSync(abs, { throwIfNoEntry: false }));
+		return { ...record, abs, present };
+	});
+	validateOutputSet(records);
+	return records.sort((a, b) => a.recorded_at - b.recorded_at);
+}
+
+function isIntactOutput(root, entry) {
+	if (!entry.present) return false;
 	try {
-		names = fs.readdirSync(dir);
-	} catch (error) {
-		if (error.code === "ENOENT") return [];
-		throw error;
+		if (crossesLink(root, entry.path)) return false;
+		return measure(entry.abs).sha256 === entry.sha256;
+	} catch {
+		return false;
 	}
-	return names
-		.filter((name) => name.endsWith(".json"))
-		.map((name) => {
-			const record = readRecord(path.join(dir, name));
-			const abs = path.join(root, record.path);
-			const present = Boolean(fs.lstatSync(abs, { throwIfNoEntry: false }));
-			return { ...record, abs, present };
-		})
-		.sort((a, b) => a.recorded_at - b.recorded_at);
 }
 
 /**
- * Outputs that a newer round of the same slice and output replaced. Only a
- * newer round that still exists replaces one, so the last copy is never listed.
+ * Outputs that a newer intact round of the same slice and output replaced.
+ * Only a newer round that exists, crosses no symlinks, has no unsupported
+ * entry types, and matches its recorded digest counts as a valid replacement.
  */
 function supersededOutputs(root) {
 	const present = readOutputs(root).filter((entry) => entry.present);
+	const intactCache = new Map();
+	const isIntact = (entry) => {
+		if (!intactCache.has(entry.record))
+			intactCache.set(entry.record, isIntactOutput(root, entry));
+		return intactCache.get(entry.record);
+	};
 	return present.filter((entry, index) =>
 		present
 			.slice(index + 1)
 			.some(
-				(later) => later.slice === entry.slice && later.output === entry.output,
+				(later) =>
+					later.slice === entry.slice &&
+					later.output === entry.output &&
+					isIntact(later),
 			),
 	);
 }
@@ -172,6 +378,9 @@ function main() {
 module.exports = {
 	RECORDS_DIR,
 	checkEvidence,
+	checkRecordDir,
+	crossesLink,
+	measure,
 	outputPath,
 	readOutputs,
 	resolveBuildRoot,

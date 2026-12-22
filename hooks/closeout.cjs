@@ -307,7 +307,17 @@ function manifestDeliveryIssue(input) {
  */
 function storageIssues(input) {
 	const issues = { blockers: [] };
+	const evidenceDirs = [];
 	if (input.evidence_dir !== undefined) {
+		for (const dir of [].concat(input.evidence_dir)) {
+			if (typeof dir === "string" && dir.trim()) {
+				try {
+					evidenceDirs.push(fs.realpathSync(path.resolve(dir)));
+				} catch {
+					evidenceDirs.push(path.resolve(dir));
+				}
+			}
+		}
 		try {
 			const checked = checkEvidence(input.evidence_dir, {
 				maxMb: input.evidence_max_mb,
@@ -323,7 +333,13 @@ function storageIssues(input) {
 	}
 	if (input.build_root !== undefined) {
 		try {
-			const left = supersededOutputs(resolveBuildRoot(input.build_root));
+			const root = resolveBuildRoot(input.build_root);
+			if (
+				evidenceDirs.some((ev) => root === ev || root.startsWith(ev + path.sep))
+			) {
+				issues.blockers.push("build_root_inside_evidence");
+			}
+			const left = supersededOutputs(root);
 			if (left.length)
 				issues.blockers.push("superseded_build_outputs:" + left.length);
 		} catch {
