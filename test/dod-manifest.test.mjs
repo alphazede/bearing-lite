@@ -554,7 +554,10 @@ describe("S3 DoD Manifest template, schema, and renderer", () => {
 		const refused = planPackage.freeze(dir);
 		assert.equal(refused.outcome, "FAIL", JSON.stringify(refused));
 		assert.ok(refused.findings.some(unrendered));
-		assert.equal(refused.findings.length, 1, JSON.stringify(refused));
+		assert.deepEqual(
+			refused.findings.filter((finding) => finding.blocking !== false),
+			refused.findings.filter(unrendered),
+		);
 		const refusedCli = freezeCli();
 		assert.equal(refusedCli.status, 1);
 		assert.ok(refusedCli.findings.some(unrendered));
