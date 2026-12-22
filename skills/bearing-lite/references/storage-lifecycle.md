@@ -26,6 +26,36 @@ dirty or unmerged work. Report reclaimed space and named retention holds; a
 merged PR alone does not complete storage closeout. Keep this bounded to assigned
 paths, never a whole-workspace purge.
 
+## Build output and evidence
+
+Evidence keeps small, reviewable records: the build command and exit code, the
+manifest and its SHA-256, signature output, per-artifact hashes, and logs.
+Release bundles, content builds, installed dependencies, and other binaries go
+to a build directory outside the evidence folder and outside any synced workspace.
+Give each Lifecycle its own build root, and name it in every packet that builds.
+
+- **Check:** `node <plugin root>/hooks/evidence-storage.cjs [--max-mb N] <evidence dir>...`
+  exits 1 when a folder holds a file over 25 MB or a `node_modules` directory.
+  Run it before returning evidence and before committing it.
+- **Record:** after a build passes, run `node <plugin root>/tools/build-outputs.mjs record
+  --build-root R --slice S --output NAME --path REL`. Copy the printed path and
+  digest into the receipt. The next round recorded for the same slice and output
+  supersedes this one. To keep an earlier round instead, record it again. The
+  records are JSON files in `.bearing-build-outputs/` inside the build root.
+- **Clean:** once a newer round is accepted, and always at closeout, run
+  `node <plugin root>/tools/build-outputs.mjs clean --build-root R`. It deletes only
+  recorded outputs that a newer round superseded and that have not changed since.
+  It lists anything it refused with the reason and exits 1; inspect a refused
+  output and remove it within existing authority. `--dry-run` deletes nothing.
+  The newest round of each output stays as the accepted bundle.
+- **Close:** pass `evidence_dir` (one folder or a list) and `build_root` to
+  `hooks/closeout.cjs` with protected completion. It refuses completion while the
+  check fails or a superseded output remains. `evidence_max_mb` raises the limit.
+
+When a workspace syncs between machines, exclude build-output patterns from the
+sync and bound its version retention. Those are host settings that Bearing Lite
+does not change.
+
 ## Tooling (lifecycle-pool.mjs)
 
 Routines, no daemon. Call `node <plugin root>/tools/lifecycle-pool.mjs`, where

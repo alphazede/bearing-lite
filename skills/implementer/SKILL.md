@@ -57,6 +57,10 @@ One profile-enabled assignment and invocation. Extra runs or route changes need 
    exact proposed operand list, not only the executor diff. Suspect the observation
    method before the system. Script the check and keep its output visible. At-end review never removes
    deterministic testing or grants independent-review identity; diagnostic verification receipts never satisfy an assurance gate. Report results against the mutation, changed-line coverage, and red-then-green claim types with the target repository's own tool; a declared gate with a missing tool or a `not_run` outcome is a typed gap, never PASS. Every red-then-green receipt binds the baseline failing run and the candidate passing run over the same test ids; author gate-chain receipts are diagnostic and cannot satisfy an assurance gate.
+   Send build output (release bundles, installed dependencies, binaries) to the
+   packet's build directory, never the evidence folder. Evidence keeps only the
+   command, exit code, manifest, hashes, signature output and logs; record and
+   check them per [build output and evidence](../bearing-lite/references/storage-lifecycle.md#build-output-and-evidence).
 5. Preserve unrelated work. Return only the compact receipt. Stop on acceptance,
    authority boundary, design gap, or exhausted correction. When a needed file
    is outside the recorded write set, stop and return that need to the Orchestrator.

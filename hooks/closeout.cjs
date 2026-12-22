@@ -17,6 +17,11 @@ const OUTCOMES = Object.freeze(["ADVISE", "REROUTE", "BLOCK", "UNAVAILABLE"]);
 const ENFORCEMENT = "procedural";
 const { evaluatePlanningReview, repoRoot } = require("./planning-review.cjs");
 const { evaluateScribeCoverage } = require("./scribe-coverage.cjs");
+const {
+	checkEvidence,
+	resolveBuildRoot,
+	supersededOutputs,
+} = require("./evidence-storage.cjs");
 const { readLiveWave } = require("./plan-package.cjs");
 
 const MANIFEST_NAME = /^(?:[A-Za-z0-9._-]+-dod-manifest|review)\.html$/;
@@ -73,6 +78,8 @@ const RECOVERY_COMPLETE =
 	"Handoff is complete; parent controller may advance using the project plan only (Orchestrator on a direct packet, Coordinator on a coordinator wave)";
 const RECOVERY_BLOCK_COMPLETION =
 	"Do not mark COMPLETE; restore missing assurance, candidate match, or handoff fields first. Repair and owner channels remain open";
+const RECOVERY_STORAGE =
+	"Move build output out of the evidence folder, and remove superseded outputs with node <plugin root>/tools/build-outputs.mjs clean --build-root <build root>";
 const RECOVERY_CHANNEL =
 	"Keep repair, status, owner communication, and safe rollback available; closeout does not block them";
 
@@ -295,6 +302,38 @@ function manifestDeliveryIssue(input) {
 }
 
 /**
+ * Storage left behind at Lifecycle close (#301). Reports only the paths the
+ * caller names; a path that cannot be read blocks instead of passing.
+ */
+function storageIssues(input) {
+	const issues = { blockers: [] };
+	if (input.evidence_dir !== undefined) {
+		try {
+			const checked = checkEvidence(input.evidence_dir, {
+				maxMb: input.evidence_max_mb,
+			});
+			if (checked.outcome !== "PASS") {
+				const codes = new Set(checked.findings.map((entry) => entry.code));
+				issues.blockers.push("evidence_storage:" + [...codes].join(","));
+				issues.evidence_storage = checked;
+			}
+		} catch {
+			issues.blockers.push("evidence_storage:unreadable");
+		}
+	}
+	if (input.build_root !== undefined) {
+		try {
+			const left = supersededOutputs(resolveBuildRoot(input.build_root));
+			if (left.length)
+				issues.blockers.push("superseded_build_outputs:" + left.length);
+		} catch {
+			issues.blockers.push("build_root_unreadable");
+		}
+	}
+	return issues;
+}
+
+/**
  * @param {unknown} input
  */
 function evaluate(input) {
@@ -449,14 +488,23 @@ function evaluate(input) {
 					"scribe:" + scribeCoverage.outcome + ":" + scribeCoverage.reason,
 				);
 			}
+			const storage = storageIssues(input);
+			blockers.push(...storage.blockers);
 
 			if (blockers.length > 0) {
-				return result(
-					"BLOCK",
-					"protected_completion_invalid:" + blockers.join("+"),
-					RECOVERY_BLOCK_COMPLETION,
-					{ protected_action: "completion" },
-				);
+				return {
+					...result(
+						"BLOCK",
+						"protected_completion_invalid:" + blockers.join("+"),
+						storage.blockers.length
+							? RECOVERY_BLOCK_COMPLETION + ". " + RECOVERY_STORAGE
+							: RECOVERY_BLOCK_COMPLETION,
+						{ protected_action: "completion" },
+					),
+					...(storage.evidence_storage
+						? { evidence_storage: storage.evidence_storage }
+						: {}),
+				};
 			}
 
 			return result("ADVISE", "protected_completion_ready", RECOVERY_COMPLETE, {

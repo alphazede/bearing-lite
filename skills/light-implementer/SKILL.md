@@ -43,6 +43,9 @@ Loop: execute exact packet → deterministic self-check → return evidence or t
 3. Run the packet's verification command at the candidate revision. Record
    exit status, output digest, and changed paths. Any deterministic-verification
    receipt is diagnostic only and never satisfies an assurance gate.
+   Send build output to the packet's build directory, never the evidence folder.
+   Evidence keeps only the command, exit code, manifest, hashes, signature output
+   and logs; record and check them per [build output and evidence](../bearing-lite/references/storage-lifecycle.md#build-output-and-evidence).
 4. If any step needs a choice the packet did not make, stop before writing
    further and return `NEEDS_MORE_EVIDENCE` with `reclassify: judgement`
    and the exact question. Never guess, never escalate silently.
