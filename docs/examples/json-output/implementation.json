@@ -1,0 +1,456 @@
+{
+  "schema_version": "1",
+  "artifact": {
+    "id": "IMPL-WC-001",
+    "type": "implementation.json",
+    "status": "example"
+  },
+  "source_baseline": {
+    "planning_repository": "example/word-count",
+    "branch": "main",
+    "candidate_revision": "0000000000000000000000000000000000000000"
+  },
+  "journey_settings": {
+    "development_strategy": {
+      "mode": "single_implementer"
+    },
+    "process_tier": "light",
+    "review_cardinality": {
+      "n": 1,
+      "k": 1,
+      "c": 0
+    },
+    "tooling_choice": {
+      "mode": "reviewed_command_list",
+      "reason": "The repository already has a test runner and this work needs no new tool."
+    },
+    "planning_review": {
+      "candidate_digest": "f21b072eaae4050ee8adfb5760ffff3974c4fd70b3ab90cb6f2bea36fa8b64f8"
+    },
+    "review_rounds": [
+      {
+        "unit_id": "planning",
+        "unit_kind": "planning",
+        "reviewer_rounds": 1,
+        "repairs_max": 1,
+        "closure": "deterministic_PASS"
+      },
+      {
+        "unit_id": "W1",
+        "unit_kind": "wave",
+        "reviewer_rounds": 1,
+        "repairs_max": 1,
+        "closure": "deterministic_PASS"
+      }
+    ],
+    "planning_wave": {
+      "required_sessions": [],
+      "sessions": [],
+      "review_requested": false,
+      "reviews": 0,
+      "repairs": 0,
+      "closure": "deterministic_PASS",
+      "candidate_digest": "f21b072eaae4050ee8adfb5760ffff3974c4fd70b3ab90cb6f2bea36fa8b64f8",
+      "closing_candidate": {
+        "candidate_ref": "json-output-plan",
+        "candidate_revision": "r1",
+        "candidate_digest": "f21b072eaae4050ee8adfb5760ffff3974c4fd70b3ab90cb6f2bea36fa8b64f8"
+      }
+    }
+  },
+  "profile_freeze": {
+    "state": "example",
+    "note": "A real plan freezes the profile the owner selected. This sample names no agent or model."
+  },
+  "waves": [
+    {
+      "id": "W1",
+      "name": "JSON output",
+      "slice_ids": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "entry": "The owner approved the package.",
+      "exit": "CMD-WC-TEST exits 0 on the final candidate.",
+      "exit_command_ids": [
+        "CMD-WC-TEST"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "S1",
+      "to": "S2"
+    }
+  ],
+  "slices": [
+    {
+      "id": "S1",
+      "role": "Light Implementer",
+      "goal": "Run every planned command once in its harmless form and record the result.",
+      "type": "preflight",
+      "requirement_ids": [],
+      "design_ids": [],
+      "seit_proof_rows": [],
+      "design_lenses": [],
+      "model_route": {
+        "status": "owner-selected"
+      },
+      "reasoning_level": {
+        "status": "owner-selected"
+      },
+      "review_path": {
+        "cadence": "phase"
+      },
+      "inputs": [
+        "design.md"
+      ],
+      "depends_on": [],
+      "write_set": [
+        "evidence/preflight.txt"
+      ],
+      "command_ids": [
+        "CMD-WC-PREFLIGHT"
+      ],
+      "stop_condition": "CMD-WC-PREFLIGHT exits 0.",
+      "human_decision": "none",
+      "authority_id": "AUTH-WC-001",
+      "work_class": "light",
+      "work_class_reason": "The command output fully determines the record."
+    },
+    {
+      "id": "S2",
+      "role": "Implementer",
+      "goal": "Write the failing tests, then add --json without changing the plain output.",
+      "type": "test-first",
+      "requirement_ids": [
+        "AC-WC-001",
+        "AC-WC-002",
+        "AC-WC-003"
+      ],
+      "design_ids": [
+        "DES-WC-001",
+        "DES-WC-002",
+        "CONTRACT-WC-001"
+      ],
+      "seit_proof_rows": [
+        "SEIT-WC-001",
+        "SEIT-WC-002",
+        "SEIT-WC-003"
+      ],
+      "design_lenses": [
+        "output-contract"
+      ],
+      "model_route": {
+        "status": "owner-selected"
+      },
+      "reasoning_level": {
+        "status": "owner-selected"
+      },
+      "review_path": {
+        "cadence": "phase"
+      },
+      "inputs": [
+        "design.md",
+        "evidence/preflight.txt"
+      ],
+      "depends_on": [
+        "S1"
+      ],
+      "write_set": [
+        "src/word-count.mjs",
+        "test/word-count.test.mjs",
+        "test/fixtures/"
+      ],
+      "command_ids": [
+        "CMD-WC-TEST"
+      ],
+      "stop_condition": "CMD-WC-TEST exits 0.",
+      "human_decision": "none",
+      "authority_id": "AUTH-WC-001",
+      "work_class": "judgement"
+    },
+    {
+      "id": "S3",
+      "role": "Implementer",
+      "goal": "Describe the option in the user guide, with one example.",
+      "type": "documentation",
+      "requirement_ids": [
+        "AC-WC-001"
+      ],
+      "design_ids": [
+        "CONTRACT-WC-001"
+      ],
+      "seit_proof_rows": [],
+      "design_lenses": [
+        "output-contract"
+      ],
+      "model_route": {
+        "status": "owner-selected"
+      },
+      "reasoning_level": {
+        "status": "owner-selected"
+      },
+      "review_path": {
+        "cadence": "phase"
+      },
+      "inputs": [
+        "design.md"
+      ],
+      "depends_on": [],
+      "write_set": [
+        "docs/usage.md"
+      ],
+      "command_ids": [],
+      "stop_condition": "The guide shows one --json example that follows CONTRACT-WC-001.",
+      "human_decision": "none",
+      "authority_id": "AUTH-WC-001",
+      "work_class": "judgement"
+    }
+  ],
+  "traceability": {
+    "requirements": [
+      {
+        "id": "AC-WC-001"
+      },
+      {
+        "id": "AC-WC-002"
+      },
+      {
+        "id": "AC-WC-003"
+      },
+      {
+        "id": "RISK-WC-001"
+      }
+    ],
+    "contracts": [
+      {
+        "id": "DES-WC-001"
+      },
+      {
+        "id": "DES-WC-002"
+      },
+      {
+        "id": "CONTRACT-WC-001"
+      }
+    ],
+    "seit_proof_rows": [
+      {
+        "id": "SEIT-WC-001"
+      },
+      {
+        "id": "SEIT-WC-002"
+      },
+      {
+        "id": "SEIT-WC-003"
+      }
+    ]
+  },
+  "boundary_contract": {
+    "not_applicable": true,
+    "reason": "One command in one module. No component, protocol, stored state or trust boundary changes."
+  },
+  "dod_manifest": {
+    "template_version": "1.0.1",
+    "output_name": "json-output-dod-manifest.html",
+    "state": "planning",
+    "title": "JSON output for word-count: sample Definition of Done Manifest",
+    "lede": "This is a code change to the word-count command. It adds a --json option so that scripts can read the counts. The result is a tested patch and one new example in the user guide. The plain output does not change. This is a sample: the tool is fictional.",
+    "bluf": "In a real plan, this sentence asks you to approve the package or change it.",
+    "identity": [
+      {
+        "label": "Lifecycle",
+        "value": "WC-SAMPLE"
+      },
+      {
+        "label": "Repository",
+        "value": "example/word-count (fictional)"
+      }
+    ],
+    "outcome": "Scripts read the word, line and byte counts from one JSON object.",
+    "scope": [
+      "The --json option",
+      "Tests for the new and the existing output",
+      "One example in the user guide"
+    ],
+    "exclusions": [
+      "Reading from standard input",
+      "Any other output format",
+      "Publishing a release"
+    ],
+    "definition_of_done": [
+      {
+        "id": "AC-WC-001",
+        "criterion": "--json prints the three counts as one JSON object",
+        "evidence": "SEIT-WC-001",
+        "status": "PLANNED"
+      },
+      {
+        "id": "AC-WC-002",
+        "criterion": "The plain output is byte-for-byte the same",
+        "evidence": "SEIT-WC-002",
+        "status": "PLANNED"
+      },
+      {
+        "id": "AC-WC-003",
+        "criterion": "An unreadable file gives an error and no JSON",
+        "evidence": "SEIT-WC-003",
+        "status": "PLANNED"
+      }
+    ],
+    "requirements": [
+      {
+        "id": "AC-WC-001",
+        "statement": "word-count <file> --json prints one JSON object with the integer fields words, lines and bytes, then exits 0.",
+        "source": "This plan",
+        "status": "PLANNED"
+      },
+      {
+        "id": "AC-WC-002",
+        "statement": "Without --json, the output is byte-for-byte the same as before the change.",
+        "source": "This plan",
+        "status": "PLANNED"
+      },
+      {
+        "id": "AC-WC-003",
+        "statement": "When the file cannot be read, --json prints nothing on standard output, prints the reason on standard error, and exits 2.",
+        "source": "This plan",
+        "status": "PLANNED"
+      }
+    ],
+    "architecture": [
+      {
+        "id": "DES-WC-001",
+        "decision": "Counting and printing become two functions, so both outputs use the same numbers.",
+        "interfaces": "count(file) → words, lines, bytes",
+        "status": "PLANNED"
+      },
+      {
+        "id": "DES-WC-002",
+        "decision": "The plain printer is the existing code, moved and not edited.",
+        "interfaces": "Plain output, unchanged",
+        "status": "PLANNED"
+      },
+      {
+        "id": "CONTRACT-WC-001",
+        "decision": "The JSON output is one object on one line with three integer fields.",
+        "interfaces": "{\"words\":3,\"lines\":1,\"bytes\":14}",
+        "status": "PLANNED"
+      }
+    ],
+    "models": {
+      "not_applicable": true,
+      "reason": "One function gains a second way to print its result. The design text says all that a model would."
+    },
+    "lineup": [
+      {
+        "role": "Light Implementer",
+        "session": "implementation",
+        "configured_primary": "owner-selected",
+        "effective_route": "owner-selected",
+        "status": "PLANNED"
+      },
+      {
+        "role": "Implementer",
+        "session": "implementation",
+        "configured_primary": "owner-selected",
+        "effective_route": "owner-selected",
+        "status": "PLANNED"
+      },
+      {
+        "role": "Reviewer",
+        "session": "implementation",
+        "configured_primary": "owner-selected",
+        "effective_route": "owner-selected",
+        "status": "PLANNED"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "S1",
+        "role": "Light Implementer",
+        "route": "owner-selected",
+        "depends_on": [],
+        "write_set": [
+          "evidence/preflight.txt"
+        ],
+        "status": "PLANNED"
+      },
+      {
+        "id": "S2",
+        "role": "Implementer",
+        "route": "owner-selected",
+        "depends_on": [
+          "S1"
+        ],
+        "write_set": [
+          "src/word-count.mjs",
+          "test/word-count.test.mjs",
+          "test/fixtures/"
+        ],
+        "status": "PLANNED"
+      },
+      {
+        "id": "S3",
+        "role": "Implementer",
+        "route": "owner-selected",
+        "depends_on": [],
+        "write_set": [
+          "docs/usage.md"
+        ],
+        "status": "PLANNED"
+      }
+    ],
+    "vv": [
+      {
+        "id": "SEIT-WC-001",
+        "method": "test",
+        "cadence": "phase",
+        "evidence": "CMD-WC-TEST report, pending",
+        "status": "PLANNED"
+      },
+      {
+        "id": "SEIT-WC-002",
+        "method": "test",
+        "cadence": "phase",
+        "evidence": "CMD-WC-TEST report, pending",
+        "status": "PLANNED"
+      },
+      {
+        "id": "SEIT-WC-003",
+        "method": "test",
+        "cadence": "phase",
+        "evidence": "CMD-WC-TEST report, pending",
+        "status": "PLANNED"
+      }
+    ],
+    "documentation": [
+      {
+        "surface": "docs/usage.md",
+        "impact": "One new example for --json",
+        "owner": "S3",
+        "timing": "in the same wave",
+        "verification": "read against real output",
+        "status": "PLANNED"
+      }
+    ],
+    "risks": [
+      {
+        "id": "RISK-WC-001",
+        "risk": "Scripts already parse the plain output",
+        "control": "SEIT-WC-002 compares it byte for byte",
+        "recovery": "Revert the one commit",
+        "status": "OPEN"
+      }
+    ],
+    "authority": [
+      {
+        "event": "Plan approval",
+        "owner": "The owner",
+        "status": "HOLD",
+        "evidence": "Not granted. This is a sample."
+      }
+    ]
+  }
+}

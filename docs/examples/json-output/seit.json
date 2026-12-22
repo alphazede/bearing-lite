@@ -1,0 +1,190 @@
+{
+  "schema_version": "1",
+  "source_baseline": {
+    "planning_repository": "example/word-count",
+    "branch": "main",
+    "candidate_revision": "0000000000000000000000000000000000000000",
+    "planning_inputs": [
+      {
+        "path": "docs/examples/json-output/json-output-technical-plan.md",
+        "sha256": "949ea70100bb87c920d1ecac29bdf44d94f72b33bc60da4aa9e7a435bb5111b8"
+      },
+      {
+        "path": "docs/examples/json-output/design.md",
+        "sha256": "6e0cf0207497cf2075966ee0d8766c95fb398462b8775a9c3ef19ce8fa9344db"
+      }
+    ]
+  },
+  "decision_baseline": {
+    "kind": "stable-identities-and-statuses",
+    "not_whole_file_journey_digest": true,
+    "confirmed_decisions": {
+      "first_id": "DEC-WC-001",
+      "last_id": "DEC-WC-002",
+      "count": 2,
+      "status": "confirmed"
+    },
+    "open_items": []
+  },
+  "responsibility_and_change_authority": {
+    "author": "Planning Orchestrator",
+    "change_authority": "the owner-approved package",
+    "publication_not_implied": true
+  },
+  "applicable_documents_and_precedence": {
+    "order": [
+      "json-output-technical-plan.md",
+      "design.md",
+      "seit.json"
+    ],
+    "tailoring": "One small command. Each always-on section is kept and states only what applies."
+  },
+  "system_description_and_requirements_flowdown": {
+    "system": "the word-count command",
+    "flowdown": "Each AC-WC row has one proof case below.",
+    "architecture_context": "One source file and one test file. Only the printing step changes."
+  },
+  "vv_methods": {
+    "test": {
+      "use": "run the command and compare its output and exit code"
+    },
+    "inspection": {
+      "use": "read the user guide example against real output"
+    }
+  },
+  "levels": [
+    {
+      "id": "LEVEL-WC-1",
+      "description": "The command, run as a user runs it"
+    }
+  ],
+  "environments_fixtures_data_simulations_support": {
+    "environments": [
+      {
+        "id": "ENV-WC-LOCAL",
+        "kind": "a developer machine or CI runner with the project's test runner"
+      }
+    ],
+    "fixtures": [
+      {
+        "id": "FIX-WC-THREE",
+        "kind": "a 14-byte text file with three words on one line"
+      },
+      {
+        "id": "FIX-WC-PLAIN",
+        "kind": "plain output recorded from the baseline"
+      }
+    ],
+    "datasets": [
+      "none"
+    ],
+    "simulations": "none",
+    "support": [
+      "none"
+    ]
+  },
+  "procedures_and_commands": [
+    {
+      "id": "CMD-WC-PREFLIGHT",
+      "type": "existing-command",
+      "actor": "Light Implementer",
+      "command": "node --version",
+      "pass_rule": "exit 0",
+      "evidence": "the version line"
+    },
+    {
+      "id": "CMD-WC-TEST",
+      "type": "new-gate",
+      "command": "node --test test/word-count.test.mjs",
+      "pass_rule": "exit 0",
+      "evidence": "the test runner's report"
+    }
+  ],
+  "evidence_and_pass_fail": {
+    "rules": [
+      "A proof case passes only on the exact final candidate.",
+      "A command that was not run is a gap, never a pass."
+    ]
+  },
+  "anomaly_corrective_closure": {
+    "on_anomaly": "Record the failing case and stop the slice.",
+    "rollback": "Revert the one commit.",
+    "closure": "Rerun CMD-WC-TEST on the repaired candidate."
+  },
+  "integration_vv_sequence": [
+    {
+      "step": 1,
+      "name": "run the command tests",
+      "post_step_proof_ids": [
+        "SEIT-WC-001",
+        "SEIT-WC-002",
+        "SEIT-WC-003"
+      ]
+    }
+  ],
+  "proof_cases": [
+    {
+      "id": "SEIT-WC-001",
+      "kind": "verification",
+      "requirement_id": "AC-WC-001",
+      "design_id": "CONTRACT-WC-001",
+      "command_id": "CMD-WC-TEST",
+      "method": "test",
+      "preconditions": [
+        "The candidate is checked out.",
+        "The three-word sample file from the fixtures exists."
+      ],
+      "stimulus_or_procedure": "Run word-count on the three-word file with --json and parse standard output.",
+      "expected_result": "One JSON object with words 3, lines 1 and bytes 14, and exit code 0.",
+      "observable_evidence": "The parsed object and the exit code in the test report.",
+      "pass_fail_rule": "PASS if all three integers match and the exit code is 0; FAIL otherwise.",
+      "method_fields": {
+        "test_level": "command",
+        "expected_output": "{\"words\":3,\"lines\":1,\"bytes\":14}"
+      },
+      "negative_or_failure_case": "A result with a missing field, a string value or a second line fails."
+    },
+    {
+      "id": "SEIT-WC-002",
+      "kind": "verification",
+      "requirement_id": "AC-WC-002",
+      "design_id": "DES-WC-002",
+      "command_id": "CMD-WC-TEST",
+      "method": "test",
+      "preconditions": [
+        "The candidate is checked out.",
+        "The three-word sample file from the fixtures exists."
+      ],
+      "stimulus_or_procedure": "Run word-count on the same file without --json and compare with the recorded baseline output.",
+      "expected_result": "The bytes are identical.",
+      "observable_evidence": "The byte comparison in the test report.",
+      "pass_fail_rule": "PASS if the two outputs are byte-identical; FAIL otherwise.",
+      "method_fields": {
+        "test_level": "command",
+        "expected_output": "the recorded baseline bytes"
+      },
+      "negative_or_failure_case": "One changed space fails."
+    },
+    {
+      "id": "SEIT-WC-003",
+      "kind": "verification",
+      "requirement_id": "AC-WC-003",
+      "design_id": "DES-WC-001",
+      "command_id": "CMD-WC-TEST",
+      "method": "test",
+      "preconditions": [
+        "The candidate is checked out.",
+        "The three-word sample file from the fixtures exists."
+      ],
+      "stimulus_or_procedure": "Run word-count --json on a path that does not exist.",
+      "expected_result": "Standard output is empty, standard error names the file, and the exit code is 2.",
+      "observable_evidence": "Both streams and the exit code in the test report.",
+      "pass_fail_rule": "PASS if standard output is empty and the exit code is 2; FAIL otherwise.",
+      "method_fields": {
+        "test_level": "command",
+        "expected_output": "empty standard output"
+      },
+      "negative_or_failure_case": "A partial JSON object on standard output fails."
+    }
+  ]
+}
