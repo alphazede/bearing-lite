@@ -1658,6 +1658,55 @@ describe("#304 planning review repair paths", () => {
 			[],
 		);
 
+		// A receipt whose slot verdict is still PENDING emits no finished-review advisory and does not seed epoch inheritance.
+		const r2PendingVerdict = writeReceipt("r2-pending-verdict.json", {
+			...reviewWithoutInputs,
+			candidate: r2Candidate,
+			round_number: 2,
+			completed_rounds: 2,
+			aggregation_complete: true,
+			input_digests: r2Digests,
+			receipts: [
+				{
+					slot_id: "one",
+					selected_route_ref: "independent-route",
+					...r2Candidate,
+					independent: true,
+					findings_isolated: true,
+					verdict: "PENDING",
+				},
+			],
+			repair_paths: [r2Scope[1]],
+		});
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1WithInputs,
+					repairs: 1,
+					repair: {
+						from_candidate: c1,
+						to_candidate: r2Candidate,
+						deterministic_gate: "PASS",
+					},
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2PendingVerdict,
+							repairs: 0,
+						},
+						{
+							round_number: 3,
+							owner_decision: "OD-3",
+							review_receipt: r3MissingFirstOnB,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[],
+		);
+
 		// A stale path in receipt input_digests with matching digests cannot hide an uncovered file in the verified current package.
 		const r2StaleReceiptPath = writeReceipt("r2-stale-receipt-path.json", {
 			...reviewWithoutInputs,
