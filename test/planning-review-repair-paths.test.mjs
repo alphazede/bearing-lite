@@ -1456,6 +1456,59 @@ describe("#304 planning review repair paths", () => {
 		);
 		writeFileSync(path.join(dir, "seit.json"), seitBytes);
 
+		// Round 2 (reusing Round 1's sessions after Round 1's repair) refreshes the pinned snapshot for Round 3, and a partial round.input_digests cannot hide paths from a verified snapshot.
+		const r2PinnedB = writeReceipt("r2-pinned-b.json", {
+			...reviewWithoutInputs,
+			candidate: r2Candidate,
+			round_number: 2,
+			completed_rounds: 2,
+			input_digests: r2Digests,
+			repair_paths: r2Scope,
+		});
+		const r3MissingFirstOnB = writeReceipt("r3-missing-first-b.json", {
+			...reviewWithoutInputs,
+			candidate: r2Candidate,
+			round_number: 3,
+			completed_rounds: 3,
+			repair_paths: [r2Scope[1]],
+		});
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1WithInputs,
+					repairs: 1,
+					repair: {
+						from_candidate: c1,
+						to_candidate: r2Candidate,
+						deterministic_gate: "PASS",
+					},
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2PinnedB,
+							repairs: 0,
+						},
+						{
+							round_number: 3,
+							owner_decision: "OD-3",
+							input_digests: [{ path: r2Scope[1] }],
+							review_receipt: r3MissingFirstOnB,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[
+				{
+					code: CODE,
+					round_number: 3,
+					missing_paths: [r2Scope[0]],
+					blocking: false,
+				},
+			],
+		);
+
 		// When a later correction exists, Round 2 of planning_wave is not latest and does not fall back.
 		assert.deepEqual(
 			freezeImpl({

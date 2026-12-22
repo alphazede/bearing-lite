@@ -1452,21 +1452,21 @@ function checkReviewRepairPaths(
 					: rawReview.correction_id === correctionId)
 					? rawReview
 					: null;
-			if (ownReturns) {
-				const candidate = review?.candidate;
-				const epochRows = isCandidateSnapshot(review?.input_digests, candidate)
-					? review.input_digests
-					: null;
-				epoch = epochRows
-					? { digests: epochRows, candidate, repairedSince: false }
-					: null;
-			}
 			const canInheritEpoch =
 				!ownReturns &&
 				epoch !== null &&
-				!epoch.repairedSince &&
 				sameCandidate(epoch.candidate, review?.candidate);
-			if (epoch && roundRepaired) epoch.repairedSince = true;
+			const inheritedSnapshot = canInheritEpoch ? epoch.digests : [];
+			if (roundRepaired) {
+				epoch = null;
+			} else if (
+				review &&
+				isCandidateSnapshot(review.input_digests, review.candidate)
+			) {
+				epoch = { digests: review.input_digests, candidate: review.candidate };
+			} else if (ownReturns) {
+				epoch = null;
+			}
 			if (!review) return [];
 			const isLatestRound = isLatest && roundIndex === rounds.length - 1;
 			const packageMatchesCandidate =
@@ -1476,15 +1476,19 @@ function checkReviewRepairPaths(
 				!roundRepaired &&
 				(wave.closing_candidate === undefined ||
 					sameCandidate(review.candidate, wave.closing_candidate));
+			const verifiedSnapshot = inheritedSnapshot.length
+				? inheritedSnapshot
+				: isLatestRound && packageMatchesCandidate
+					? fallbackDigests(review.candidate)
+					: [];
+			const roundDeclared = hasValidDigests(round.input_digests)
+				? round.input_digests
+				: [];
 			const effectiveDigests = hasValidDigests(review.input_digests)
 				? review.input_digests
-				: hasValidDigests(round.input_digests)
-					? round.input_digests
-					: canInheritEpoch
-						? epoch.digests
-						: isLatestRound && packageMatchesCandidate
-							? fallbackDigests(review.candidate)
-							: [];
+				: verifiedSnapshot.length
+					? [...verifiedSnapshot, ...roundDeclared]
+					: roundDeclared;
 			const missing_paths = missingRepairPaths({
 				...review,
 				input_digests: effectiveDigests,
