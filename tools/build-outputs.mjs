@@ -11,16 +11,17 @@
  * replaces the earlier one. `clean` deletes only replaced outputs, and only
  * while they are unchanged; it never touches an unrecorded path.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
 	closeSync,
+	constants as fsConstants,
+	fsyncSync,
 	lstatSync,
 	mkdirSync,
 	openSync,
-	readdirSync,
-	readlinkSync,
-	readSync,
+	renameSync,
 	rmSync,
+	unlinkSync,
 	writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -29,6 +30,9 @@ import storage from "../hooks/evidence-storage.cjs";
 
 const {
 	RECORDS_DIR,
+	checkRecordDir,
+	crossesLink,
+	measure,
 	outputPath,
 	readOutputs,
 	resolveBuildRoot,
@@ -37,119 +41,205 @@ const {
 const USAGE =
 	"usage: node tools/build-outputs.mjs record --build-root R --slice S --output NAME --path REL\n" +
 	"       node tools/build-outputs.mjs clean --build-root R [--dry-run]\n";
+const LOCK_FLAGS =
+	fsConstants.O_WRONLY |
+	fsConstants.O_CREAT |
+	fsConstants.O_EXCL |
+	(fsConstants.O_NOFOLLOW || 0);
 
-function fileDigest(file) {
-	const hash = createHash("sha256");
-	const chunk = Buffer.alloc(1024 * 1024);
-	const fd = openSync(file, "r");
+function assertContainedTarget(root, rel) {
+	const target = path.resolve(root, rel);
+	if (target === root || !target.startsWith(root + path.sep))
+		throw new Error(`the output must be a path inside the build root: ${rel}`);
+	return target;
+}
+
+function unlinkOrdinaryFile(file, expectedDir) {
+	if (path.dirname(file) !== expectedDir)
+		throw new Error(`refusing to unlink outside records directory: ${file}`);
+	const stat = lstatSync(file);
+	if (!stat.isFile() || stat.nlink !== 1)
+		throw new Error(`refusing to unlink non-ordinary file: ${file}`);
+	unlinkSync(file);
+}
+
+function withLock(root, createDir, fn) {
+	let dir = checkRecordDir(root);
+	if (!dir) {
+		if (!createDir) return fn(null);
+		mkdirSync(path.join(root, RECORDS_DIR));
+		dir = checkRecordDir(root);
+	}
+	const lockPath = path.join(dir, ".lock");
+	let lockFd;
 	try {
-		for (;;) {
-			const read = readSync(fd, chunk, 0, chunk.length, null);
-			if (!read) return hash.digest("hex");
-			hash.update(chunk.subarray(0, read));
-		}
+		lockFd = openSync(lockPath, LOCK_FLAGS, 0o600);
+	} catch (error) {
+		if (error.code === "EEXIST")
+			throw new Error(`build-output records are locked: ${lockPath}`);
+		throw error;
+	}
+	try {
+		writeFileSync(lockFd, `${process.pid}\n`);
+		closeSync(lockFd);
+		lockFd = undefined;
+		return fn(dir);
 	} finally {
-		closeSync(fd);
-	}
-}
-
-/** Digest of a file or tree: names, link targets and file contents. */
-function measure(abs) {
-	const hash = createHash("sha256");
-	const total = { files: 0, bytes: 0 };
-	const add = (...fields) => hash.update(`${JSON.stringify(fields)}\n`);
-	const walk = (item, rel) => {
-		const stat = lstatSync(item);
-		if (stat.isDirectory()) {
-			add("directory", rel);
-			for (const name of readdirSync(item).sort())
-				walk(path.join(item, name), `${rel}/${name}`);
-			return;
+		if (lockFd !== undefined) closeSync(lockFd);
+		try {
+			if (checkRecordDir(root) === dir) unlinkOrdinaryFile(lockPath, dir);
+		} catch {
+			// Leave error handling to caller if directory state was altered.
 		}
-		total.files += 1;
-		if (stat.isFile()) {
-			total.bytes += stat.size;
-			add("file", rel, fileDigest(item));
-		} else if (stat.isSymbolicLink()) add("link", rel, readlinkSync(item));
-		else add("other", rel);
-	};
-	walk(abs, "");
-	return { ...total, sha256: hash.digest("hex") };
+	}
 }
 
-/** True when any component between the root and the output is a link. */
-function crossesLink(root, rel) {
-	let current = root;
-	for (const part of rel.split(path.sep)) {
-		current = path.join(current, part);
-		if (lstatSync(current).isSymbolicLink()) return true;
+function writeRecordAtomically(dir, recordName, entry) {
+	const recordPath = path.join(dir, recordName);
+	const existing = lstatSync(recordPath, { throwIfNoEntry: false });
+	if (existing && (!existing.isFile() || existing.nlink !== 1))
+		throw new Error(
+			`the build-output record must be an ordinary file: ${recordPath}`,
+		);
+	const tmpName = `.tmp-${process.pid}-${randomBytes(8).toString("hex")}`;
+	const tmpPath = path.join(dir, tmpName);
+	const fd = openSync(tmpPath, LOCK_FLAGS, 0o600);
+	try {
+		writeFileSync(fd, `${JSON.stringify(entry)}\n`);
+		fsyncSync(fd);
+		closeSync(fd);
+		renameSync(tmpPath, recordPath);
+	} catch (error) {
+		try {
+			closeSync(fd);
+		} catch {
+			// Already closed.
+		}
+		try {
+			unlinkOrdinaryFile(tmpPath, dir);
+		} catch {
+			// Already moved or removed.
+		}
+		throw error;
 	}
-	return false;
 }
 
 function record(root, { slice, output, path: given }) {
 	if (!slice || !output || !given)
 		throw new Error("record needs --slice, --output and --path");
 	const rel = outputPath(given);
+	const target = assertContainedTarget(root, rel);
 	if (crossesLink(root, rel)) throw new Error(`the output is a link: ${rel}`);
-	const others = readOutputs(root).filter((entry) => entry.path !== rel);
-	const within = (child, parent) => child.startsWith(parent + path.sep);
-	const overlap = others.find(
-		(entry) => within(rel, entry.path) || within(entry.path, rel),
-	);
-	if (overlap)
-		throw new Error(`${rel} overlaps the recorded output ${overlap.path}`);
-	const entry = {
-		slice,
-		output,
-		path: rel,
-		...measure(path.join(root, rel)),
-		// Two records in one millisecond still keep their order.
-		recorded_at: Math.max(
-			Date.now(),
-			...others.map((other) => other.recorded_at + 1),
-		),
-	};
-	const dir = path.join(root, RECORDS_DIR);
-	mkdirSync(dir, { recursive: true });
-	const name = createHash("sha256").update(rel).digest("hex").slice(0, 32);
-	writeFileSync(path.join(dir, `${name}.json`), `${JSON.stringify(entry)}\n`);
-	return entry;
+	return withLock(root, true, (dir) => {
+		if (crossesLink(root, rel)) throw new Error(`the output is a link: ${rel}`);
+		const existing = readOutputs(root);
+		const samePath = existing.find((entry) => entry.path === rel);
+		if (samePath && (samePath.slice !== slice || samePath.output !== output))
+			throw new Error(
+				`${rel} is already recorded for ${samePath.slice}/${samePath.output}`,
+			);
+		const others = existing.filter((entry) => entry.path !== rel);
+		const within = (child, parent) => child.startsWith(parent + path.sep);
+		const overlap = others.find(
+			(entry) => within(rel, entry.path) || within(entry.path, rel),
+		);
+		if (overlap)
+			throw new Error(`${rel} overlaps the recorded output ${overlap.path}`);
+		const entry = {
+			slice,
+			output,
+			path: rel,
+			...measure(target),
+			// Two records in one millisecond still keep their order.
+			recorded_at: Math.max(
+				Date.now(),
+				...existing.map((other) => other.recorded_at + 1),
+			),
+		};
+		const name = `${createHash("sha256").update(rel).digest("hex").slice(0, 32)}.json`;
+		writeRecordAtomically(dir, name, entry);
+		return entry;
+	});
 }
 
 /** Why a replaced output must stay, or null when it can go. */
 function refusal(root, entry) {
+	const target = path.resolve(root, entry.path);
+	if (
+		target !== entry.abs ||
+		target === root ||
+		!target.startsWith(root + path.sep)
+	)
+		return "invalid_path";
 	if (crossesLink(root, entry.path)) return "symlink";
 	if (measure(entry.abs).sha256 !== entry.sha256)
 		return "changed_since_recorded";
 	return null;
 }
 
-function cleanOne(root, entry, dryRun) {
+function cleanOne(root, dir, entry, dryRun) {
 	const base = { path: entry.path, slice: entry.slice, output: entry.output };
 	try {
 		const reason = refusal(root, entry);
 		if (reason) return { ...base, action: "refused", reason };
 		if (dryRun) return { ...base, action: "would_remove", bytes: entry.bytes };
-		rmSync(entry.abs, { recursive: true });
-		rmSync(entry.record);
-		return { ...base, action: "removed", bytes: entry.bytes };
+		if (checkRecordDir(root) !== dir)
+			return { ...base, action: "refused", reason: "invalid_records_dir" };
+
+		const stagingPath = path.join(
+			dir,
+			`.staging-${process.pid}-${randomBytes(8).toString("hex")}`,
+		);
+		renameSync(entry.abs, stagingPath);
+		let quarantined = true;
+		try {
+			const stagedStat = lstatSync(stagingPath);
+			if (stagedStat.isSymbolicLink()) {
+				renameSync(stagingPath, entry.abs);
+				quarantined = false;
+				return { ...base, action: "refused", reason: "symlink" };
+			}
+			const measured = measure(stagingPath);
+			if (measured.sha256 !== entry.sha256) {
+				renameSync(stagingPath, entry.abs);
+				quarantined = false;
+				return { ...base, action: "refused", reason: "changed_since_recorded" };
+			}
+			rmSync(stagingPath, { recursive: true });
+			quarantined = false;
+			if (checkRecordDir(root) !== dir)
+				throw new Error("records directory changed during clean");
+			unlinkOrdinaryFile(entry.record, dir);
+			return { ...base, action: "removed", bytes: entry.bytes };
+		} catch (error) {
+			if (quarantined) {
+				try {
+					renameSync(stagingPath, entry.abs);
+				} catch {
+					// If restore fails, surface the original error below.
+				}
+			}
+			throw error;
+		}
 	} catch (error) {
 		return { ...base, action: "refused", reason: error.code || error.message };
 	}
 }
 
 function clean(root, dryRun) {
-	const results = supersededOutputs(root).map((entry) =>
-		cleanOne(root, entry, dryRun),
-	);
-	return {
-		build_root: root,
-		results,
-		reclaimed_bytes: results
-			.filter((result) => result.action === "removed")
-			.reduce((sum, result) => sum + result.bytes, 0),
-	};
+	return withLock(root, false, (dir) => {
+		if (!dir) return { build_root: root, results: [], reclaimed_bytes: 0 };
+		const results = supersededOutputs(root).map((entry) =>
+			cleanOne(root, dir, entry, dryRun),
+		);
+		return {
+			build_root: root,
+			results,
+			reclaimed_bytes: results
+				.filter((result) => result.action === "removed")
+				.reduce((sum, result) => sum + result.bytes, 0),
+		};
+	});
 }
 
 function main() {

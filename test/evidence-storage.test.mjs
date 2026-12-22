@@ -29,6 +29,7 @@ import {
 
 const require = createRequire(import.meta.url);
 const closeout = require("../hooks/closeout.cjs");
+const storage = require("../hooks/evidence-storage.cjs");
 const CHECK = path.join(ROOT, "hooks/evidence-storage.cjs");
 const OUTPUTS = path.join(ROOT, "tools/build-outputs.mjs");
 const MB = 1024 * 1024;
@@ -350,6 +351,287 @@ describe("#301 Lifecycle close", () => {
 		const verdict = completion({});
 		assert.equal(verdict.outcome, "ADVISE");
 		assert.equal("evidence_storage" in verdict, false);
+	});
+});
+
+describe("#301 deletion-safety and storage regressions", () => {
+	const completion = (extra) =>
+		closeout.evaluate({
+			mode: "protected_completion",
+			candidate_matched: true,
+			handoff: {
+				verdict: "PASS",
+				candidate_ref: "commit:abc",
+				changed_paths: ["a.js"],
+				tests: "node --test: 0",
+				findings: "none",
+				blocker: "none",
+			},
+			...extra,
+		});
+
+	it("1. refuses symlinked .bearing-build-outputs dir and symlinked record json", (t) => {
+		const root = scratch(t);
+		const outside = scratch(t);
+		put(root, "release/app", "v1\n");
+		symlinkSync(outside, path.join(root, storage.RECORDS_DIR));
+
+		assert.throws(() => storage.readOutputs(root));
+		assert.equal(record(root, "release").status, 2);
+		assert.equal(clean(root).status, 2);
+		const blockedDir = completion({ build_root: root });
+		assert.equal(blockedDir.outcome, "BLOCK");
+		assert.match(blockedDir.reason, /build_root_unreadable/);
+
+		const root2 = threeRounds(t);
+		const recDir = path.join(root2, storage.RECORDS_DIR);
+		const recFiles = readdirSync(recDir).filter((f) => f.endsWith(".json"));
+		const realRec = path.join(recDir, recFiles[0]);
+		const externalRec = path.join(outside, "external.json");
+		writeFileSync(
+			externalRec,
+			JSON.stringify({
+				slice: "B1a",
+				output: "release",
+				path: "release",
+				files: 1,
+				bytes: 1,
+				sha256: "a".repeat(64),
+				recorded_at: 1,
+			}),
+		);
+		rmSync(realRec);
+		symlinkSync(externalRec, realRec);
+
+		assert.throws(() => storage.readOutputs(root2));
+		assert.equal(record(root2, "release-4").status, 2);
+		assert.equal(clean(root2).status, 2);
+		const blockedFile = completion({ build_root: root2 });
+		assert.equal(blockedFile.outcome, "BLOCK");
+		assert.match(blockedFile.reason, /build_root_unreadable/);
+		assert.ok(existsSync(path.join(root2, "release/bin/app")));
+	});
+
+	it("2. rejects build-root, traversal, non-string, and NUL output paths", (t) => {
+		for (const bad of ["./", ".", "a/..", 123, "a\0b", "a\\b"]) {
+			assert.throws(
+				() => storage.outputPath(bad),
+				`outputPath(${JSON.stringify(bad)}) must throw`,
+			);
+		}
+		const root = scratch(t);
+		put(root, "release/app", "v1\n");
+		const res = record(root, "./");
+		assert.equal(res.status, 2);
+		assert.equal(res.body, null);
+		assert.equal(existsSync(path.join(root, storage.RECORDS_DIR)), false);
+	});
+
+	it("3. preserves older intact round when newer round is damaged or symlinked", (t) => {
+		const root1 = scratch(t);
+		put(root1, "release/app", "v1\n");
+		put(root1, "release-2/app", "v2\n");
+		assert.equal(record(root1, "release").status, 0);
+		assert.equal(record(root1, "release-2").status, 0);
+		// Truncate newer round so its digest no longer matches
+		truncateSync(path.join(root1, "release-2/app"), 0);
+		assert.deepEqual(storage.supersededOutputs(root1), []);
+		assert.deepEqual(clean(root1).body.results, []);
+		assert.ok(existsSync(path.join(root1, "release/app")));
+
+		const root2 = scratch(t);
+		const outside = scratch(t);
+		put(outside, "app", "v2\n");
+		put(root2, "release/app", "v1\n");
+		put(root2, "release-2/app", "v2\n");
+		assert.equal(record(root2, "release").status, 0);
+		assert.equal(record(root2, "release-2").status, 0);
+		// Replace newer round with a symlink to identical content outside
+		rmSync(path.join(root2, "release-2"), { recursive: true });
+		symlinkSync(outside, path.join(root2, "release-2"));
+		assert.deepEqual(storage.supersededOutputs(root2), []);
+		assert.deepEqual(clean(root2).body.results, []);
+		assert.ok(existsSync(path.join(root2, "release/app")));
+	});
+
+	it("4. rejects shared paths, duplicate/overlapping metadata, and equal timestamps", (t) => {
+		const root = scratch(t);
+		put(root, "release/app", "v1\n");
+		assert.equal(record(root, "release", "release", "B1a").status, 0);
+		const hijack = record(root, "release", "other", "B1a");
+		assert.equal(hijack.status, 2);
+		const hijackSlice = record(root, "release", "release", "B1b");
+		assert.equal(hijackSlice.status, 2);
+
+		// Duplicate path in metadata fails closed
+		const dupRoot = threeRounds(t);
+		const dupRecDir = path.join(dupRoot, storage.RECORDS_DIR);
+		const existingRecs = readdirSync(dupRecDir).filter((f) =>
+			f.endsWith(".json"),
+		);
+		const recContent = JSON.parse(
+			require("node:fs").readFileSync(
+				path.join(dupRecDir, existingRecs[0]),
+				"utf8",
+			),
+		);
+		writeFileSync(
+			path.join(dupRecDir, "dup.json"),
+			`${JSON.stringify({ ...recContent, recorded_at: recContent.recorded_at + 999 })}\n`,
+		);
+		assert.throws(() => storage.readOutputs(dupRoot));
+		assert.equal(clean(dupRoot).status, 2);
+		assert.ok(existsSync(path.join(dupRoot, "release/bin/app")));
+
+		// Overlapping paths in metadata fail closed
+		const ovRoot = threeRounds(t);
+		const ovRecDir = path.join(ovRoot, storage.RECORDS_DIR);
+		writeFileSync(
+			path.join(ovRecDir, "overlap.json"),
+			`${JSON.stringify({
+				slice: "B1a",
+				output: "nested",
+				path: "release/bin",
+				files: 1,
+				bytes: 1,
+				sha256: "b".repeat(64),
+				recorded_at: Date.now() + 1000,
+			})}\n`,
+		);
+		assert.throws(() => storage.readOutputs(ovRoot));
+		assert.equal(clean(ovRoot).status, 2);
+		assert.ok(existsSync(path.join(ovRoot, "release/bin/app")));
+
+		// Equal recorded_at within same (slice, output) fails closed
+		const eqRoot = scratch(t);
+		put(eqRoot, "r1/app", "v1\n");
+		put(eqRoot, "r2/app", "v2\n");
+		assert.equal(record(eqRoot, "r1").status, 0);
+		assert.equal(record(eqRoot, "r2").status, 0);
+		const eqDir = path.join(eqRoot, storage.RECORDS_DIR);
+		const eqFiles = readdirSync(eqDir).filter((f) => f.endsWith(".json"));
+		const first = JSON.parse(
+			require("node:fs").readFileSync(path.join(eqDir, eqFiles[0]), "utf8"),
+		);
+		const second = JSON.parse(
+			require("node:fs").readFileSync(path.join(eqDir, eqFiles[1]), "utf8"),
+		);
+		second.recorded_at = first.recorded_at;
+		writeFileSync(path.join(eqDir, eqFiles[1]), `${JSON.stringify(second)}\n`);
+		assert.throws(() => storage.readOutputs(eqRoot));
+		assert.equal(clean(eqRoot).status, 2);
+		assert.ok(existsSync(path.join(eqRoot, "r1/app")));
+		assert.ok(existsSync(path.join(eqRoot, "r2/app")));
+	});
+
+	it("5. quarantine-verify-delete serializes via lock and leaves no staging or lock files behind", (t) => {
+		const root = threeRounds(t);
+		const recDir = path.join(root, storage.RECORDS_DIR);
+		const lockFile = path.join(recDir, ".lock");
+		writeFileSync(lockFile, "busy\n");
+		assert.equal(clean(root).status, 2);
+		assert.equal(record(root, "release-4").status, 2);
+		assert.ok(existsSync(path.join(root, "release/bin/app")));
+		rmSync(lockFile);
+
+		const res = clean(root);
+		assert.equal(res.status, 0);
+		assert.equal(res.body.results.length, 2);
+		assert.ok(existsSync(path.join(root, "release-3/bin/app")));
+		const recEntries = readdirSync(recDir);
+		assert.equal(
+			recEntries.filter((n) => !n.endsWith(".json")).length,
+			0,
+			`unexpected leftover staging/lock entries: ${recEntries.join(", ")}`,
+		);
+		assert.equal(recEntries.length, 1);
+	});
+
+	it("6. rejects FIFOs in recorded directories without hanging", (t) => {
+		const mkfifo = spawnSync("mkfifo", ["--version"], { encoding: "utf8" });
+		if (mkfifo.error && mkfifo.error.code === "ENOENT") {
+			t.skip("mkfifo binary unavailable");
+			return;
+		}
+		const root = scratch(t);
+		put(root, "with-fifo/app", "v1\n");
+		const fifo1 = path.join(root, "with-fifo/pipe");
+		assert.equal(spawnSync("mkfifo", [fifo1]).status, 0);
+		const recRes = record(root, "with-fifo");
+		assert.equal(recRes.status, 2);
+		assert.match(recRes.stderr, /unsupported_file_type|unsupported/i);
+
+		const root2 = threeRounds(t);
+		const fifo2 = path.join(root2, "release/pipe");
+		assert.equal(spawnSync("mkfifo", [fifo2]).status, 0);
+		const cleanRes = clean(root2);
+		assert.equal(cleanRes.status, 1);
+		assert.equal(cleanRes.body.results[0].action, "refused");
+		assert.equal(cleanRes.body.results[0].reason, "unsupported_file_type");
+		assert.ok(existsSync(path.join(root2, "release/bin/app")));
+	});
+
+	it("7. validates record fields and blocks build_root inside evidence_dir", (t) => {
+		const baseRecord = {
+			slice: "B1a",
+			output: "release",
+			path: "release",
+			files: 1,
+			bytes: 3,
+			sha256: "a".repeat(64),
+			recorded_at: 1000,
+		};
+		const badVariants = [
+			{ ...baseRecord, sha256: undefined },
+			{ ...baseRecord, sha256: "not-a-sha" },
+			{ ...baseRecord, bytes: undefined },
+			{ ...baseRecord, bytes: -1 },
+			{ ...baseRecord, files: undefined },
+			{ ...baseRecord, files: 1.5 },
+		];
+		for (const variant of badVariants) {
+			const root = scratch(t);
+			put(root, "release/app", "v1\n");
+			mkdirSync(path.join(root, storage.RECORDS_DIR), { recursive: true });
+			writeFileSync(
+				path.join(root, storage.RECORDS_DIR, "bad.json"),
+				`${JSON.stringify(variant)}\n`,
+			);
+			assert.throws(() => storage.readOutputs(root));
+			const blocked = completion({ build_root: root });
+			assert.equal(blocked.outcome, "BLOCK");
+			assert.match(blocked.reason, /build_root_unreadable/);
+		}
+
+		const ev = scratch(t);
+		put(ev, "receipt.md", "ok\n");
+		const sameDir = completion({ evidence_dir: ev, build_root: ev });
+		assert.equal(sameDir.outcome, "BLOCK");
+		assert.match(sameDir.reason, /build_root_inside_evidence/);
+
+		const sub = path.join(ev, "nested-build");
+		mkdirSync(sub, { recursive: true });
+		const subDir = completion({ evidence_dir: ev, build_root: sub });
+		assert.equal(subDir.outcome, "BLOCK");
+		assert.match(subDir.reason, /build_root_inside_evidence/);
+	});
+
+	it("8. flags root node_modules directory and rejects overflowing --max-mb", (t) => {
+		const parent = scratch(t);
+		const nm = path.join(parent, "node_modules");
+		put(nm, "dep/index.js", "module.exports = 1;\n");
+		const res = check(nm);
+		assert.equal(res.status, 1);
+		assert.equal(res.body.outcome, "FAIL");
+		assert.deepEqual(res.body.findings, [
+			{ path: nm, code: "node_modules_directory" },
+		]);
+
+		const ev = scratch(t);
+		put(ev, "receipt.md", "ok\n");
+		const overflow = check("--max-mb=1e308", ev);
+		assert.equal(overflow.status, 2);
+		assert.equal(overflow.body, null);
 	});
 });
 
