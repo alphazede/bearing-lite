@@ -1370,18 +1370,31 @@ function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
 		return inputs;
 	};
 	const corrections = settings?.planning_corrections;
-	const waves = [
-		settings?.planning_wave,
-		...(Array.isArray(corrections) ? corrections : []),
-	].filter((wave) => wave && typeof wave === "object" && !Array.isArray(wave));
-	return waves.flatMap((wave, index) => {
+	const waveEntries = [
+		...(settings?.planning_wave &&
+		typeof settings.planning_wave === "object" &&
+		!Array.isArray(settings.planning_wave)
+			? [{ wave: settings.planning_wave, isCorrection: false }]
+			: []),
+		...(Array.isArray(corrections)
+			? corrections
+					.filter(
+						(entry) =>
+							entry && typeof entry === "object" && !Array.isArray(entry),
+					)
+					.map((wave) => ({ wave, isCorrection: true }))
+			: []),
+	];
+	return waveEntries.flatMap(({ wave, isCorrection }, index) => {
 		if (wave.review_requested === false) return [];
-		const isLatest = index === waves.length - 1;
-		const correctionId =
-			typeof wave.correction_id === "string" &&
-			wave.correction_id.trim().length > 0
+		const isLatest = index === waveEntries.length - 1;
+		const correctionId = isCorrection
+			? typeof wave.correction_id === "string" &&
+				wave.correction_id.trim().length > 0
 				? wave.correction_id
-				: null;
+				: null
+			: null;
+		if (isCorrection && correctionId === null) return [];
 		const extraRounds = Array.isArray(wave.owner_authorized_rounds)
 			? wave.owner_authorized_rounds
 			: [];
@@ -1393,16 +1406,21 @@ function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
 					: last,
 			-1,
 		);
-		let epochDigests = null;
+		let epoch = null;
 		return rounds.flatMap((round, roundIndex) => {
 			if (!round || typeof round !== "object" || Array.isArray(round))
 				return [];
 			const expectedRound = roundIndex + 1;
+			const roundRepaired =
+				(typeof round.repairs === "number" && round.repairs > 0) ||
+				round.repair !== undefined;
 			if (
 				roundIndex > 0 &&
 				round.round_number !== undefined &&
 				round.round_number !== expectedRound
 			) {
+				if (round.sessions !== undefined) epoch = null;
+				else if (epoch && roundRepaired) epoch.repairedSince = true;
 				return [];
 			}
 			const ownReturns = roundIndex === 0 || round.sessions !== undefined;
@@ -1411,26 +1429,36 @@ function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
 				rawReview &&
 				typeof rawReview === "object" &&
 				!Array.isArray(rawReview) &&
-				(rawReview.round_number === undefined ||
-					rawReview.round_number === expectedRound) &&
+				rawReview.round_number === expectedRound &&
 				(correctionId === null
 					? rawReview.correction_id === undefined
-					: rawReview.correction_id === undefined ||
-						rawReview.correction_id === correctionId)
+					: rawReview.correction_id === correctionId)
 					? rawReview
 					: null;
 			if (ownReturns) {
-				epochDigests = hasValidDigests(round.input_digests)
-					? round.input_digests
-					: hasValidDigests(review?.input_digests)
+				epoch = {
+					digests: hasValidDigests(review?.input_digests)
 						? review.input_digests
-						: null;
+						: hasValidDigests(round.input_digests)
+							? round.input_digests
+							: null,
+					candidate: review?.candidate,
+					repairedSince: false,
+				};
 			}
+			const canInheritEpoch =
+				!ownReturns &&
+				epoch !== null &&
+				!epoch.repairedSince &&
+				hasValidDigests(epoch.digests) &&
+				(epoch.candidate === undefined ||
+					review?.candidate === undefined ||
+					sameCandidate(epoch.candidate, review.candidate));
+			if (epoch && roundRepaired) epoch.repairedSince = true;
 			if (!review) return [];
 			const isLatestRound = isLatest && roundIndex === lastRoundIndex;
 			const repairedAfterReview =
-				(typeof round.repairs === "number" && round.repairs > 0) ||
-				round.repair !== undefined ||
+				roundRepaired ||
 				(wave.closing_candidate !== undefined &&
 					review.candidate !== undefined &&
 					!sameCandidate(review.candidate, wave.closing_candidate));
@@ -1438,8 +1466,8 @@ function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
 				? review.input_digests
 				: hasValidDigests(round.input_digests)
 					? round.input_digests
-					: !ownReturns && hasValidDigests(epochDigests)
-						? epochDigests
+					: canInheritEpoch
+						? epoch.digests
 						: isLatestRound && !repairedAfterReview
 							? fallbackDigests()
 							: [];

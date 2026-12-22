@@ -508,7 +508,10 @@ describe("#304 planning review repair paths", () => {
 			[],
 		);
 		// When the latest correction has a receipt omitting input_digests, only the latest wave falls back to current package inputs.
-		const corrReceiptBytes = JSON.stringify(reviewWithoutInputs);
+		const corrReceiptBytes = JSON.stringify({
+			...reviewWithoutInputs,
+			correction_id: "c1",
+		});
 		writeFileSync(path.join(dir, "planning-review-c1.json"), corrReceiptBytes);
 		writeFileSync(
 			path.join(dir, "implementation.json"),
@@ -680,18 +683,28 @@ describe("#304 planning review repair paths", () => {
 		);
 
 		// Extra round inside planning_corrections reports both correction_id and round_number.
+		const c1r1Good = writeReceipt("planning-review-c1-1.json", {
+			...completeReview,
+			correction_id: "c1",
+		});
+		const c1r2Bad = writeReceipt("planning-review-c1-2-bad.json", {
+			...incompleteReview,
+			correction_id: "c1",
+			round_number: 2,
+			completed_rounds: 2,
+		});
 		assert.deepEqual(
 			freezeImpl({
 				planning_wave: { review_receipt: r1Good },
 				planning_corrections: [
 					{
 						correction_id: "c1",
-						review_receipt: r1Good,
+						review_receipt: c1r1Good,
 						owner_authorized_rounds: [
 							{
 								round_number: 2,
 								owner_decision: "OD-C1-R2",
-								review_receipt: r2Bad,
+								review_receipt: c1r2Bad,
 								repairs: 0,
 							},
 						],
@@ -790,6 +803,44 @@ describe("#304 planning review repair paths", () => {
 					{
 						correction_id: "c1",
 						review_receipt: wrongCorrReceipt,
+					},
+				],
+			}),
+			[],
+		);
+
+		// Unbound receipts (extra round omitting round_number, correction receipt omitting correction_id) emit no advisory.
+		const { round_number: _rn, ...r2MissingRound } = {
+			...incompleteReview,
+			completed_rounds: 2,
+		};
+		const r2Unbound = writeReceipt(
+			"planning-review-2-no-round.json",
+			r2MissingRound,
+		);
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1Good,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2Unbound,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[],
+		);
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: { review_receipt: r1Good },
+				planning_corrections: [
+					{
+						correction_id: "c1",
+						review_receipt: r1Bad,
 					},
 				],
 			}),
@@ -1003,6 +1054,89 @@ describe("#304 planning review repair paths", () => {
 					blocking: false,
 				},
 			],
+		);
+
+		// Round 1's repair changes the candidate (adding laterFile): Round 2 reusing sessions falls back to current package instead of stale Round-1 epoch.
+		const c1 = reviewWithoutInputs.candidate;
+		const c2 = {
+			candidate_ref: "plan",
+			candidate_revision: "r2",
+			candidate_digest: "d2",
+		};
+		const r1WithInputs = writeReceipt("r1-with-inputs.json", {
+			...reviewWithoutInputs,
+			input_digests: REVIEWED.map((file) => ({
+				path: file,
+				sha256: sha(file),
+			})),
+			repair_paths: [...REVIEWED],
+		});
+		const r2AfterRepairNoInputs = writeReceipt("r2-after-repair.json", {
+			...reviewWithoutInputs,
+			candidate: c2,
+			round_number: 2,
+			completed_rounds: 2,
+			repair_paths: [...REVIEWED],
+		});
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1WithInputs,
+					repairs: 1,
+					repair: {
+						from_candidate: c1,
+						to_candidate: c2,
+						deterministic_gate: "PASS",
+					},
+					closing_candidate: c2,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2AfterRepairNoInputs,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[
+				{
+					code: CODE,
+					round_number: 2,
+					missing_paths: [laterFile],
+					blocking: false,
+				},
+			],
+		);
+
+		// Epoch inheritance prefers the pinned receipt over wave.input_digests when the two disagree.
+		const retiredInWaveOnly = `${PLAN}/retired-in-wave-only.md`;
+		const r2InheritsPinnedReceipt = writeReceipt("r2-inherits-receipt.json", {
+			...reviewWithoutInputs,
+			round_number: 2,
+			completed_rounds: 2,
+			repair_paths: [...REVIEWED],
+		});
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					input_digests: [...REVIEWED, retiredInWaveOnly].map((file) => ({
+						path: file,
+						sha256: sha(file),
+					})),
+					review_receipt: r1WithInputs,
+					repairs: 0,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2InheritsPinnedReceipt,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[],
 		);
 
 		// When a later correction exists, Round 2 of planning_wave is not latest and does not fall back.
