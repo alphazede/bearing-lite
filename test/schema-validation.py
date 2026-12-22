@@ -636,6 +636,21 @@ def unreviewed_planning_implementation(
     return doc
 
 
+def owner_authorized_round(**overrides: object) -> dict:
+    """#303: one owner-approved planning review round beyond the budget."""
+    row = {
+        "round_number": 2,
+        "owner_decision": "OD-ROUND-2",
+        "review_receipt": {
+            "path": "gate-evidence/planning-review-2.json",
+            "sha256": SYN_DIGEST,
+        },
+        "repairs": 0,
+    }
+    row.update(overrides)
+    return {key: value for key, value in row.items() if value is not None}
+
+
 def complete_proof(**overrides: object) -> dict:
     proof = {
         "id": SYN_PROOF,
@@ -2083,6 +2098,37 @@ def cases() -> list[tuple[str, str, str, object, str]]:
             ),
             (
                 "SEIT-EMV-022",
+                "implementation_planning_wave_owner_authorized_round",
+                "implementation",
+                planning_contract_implementation(
+                    wave={"owner_authorized_rounds": [owner_authorized_round()]}
+                ),
+                "accept",
+            ),
+            *(
+                (
+                    "SEIT-EMV-022",
+                    f"implementation_planning_wave_extra_round_{name}",
+                    "implementation",
+                    planning_contract_implementation(
+                        wave={
+                            "owner_authorized_rounds": [
+                                owner_authorized_round(**overrides)
+                            ]
+                        }
+                    ),
+                    "reject",
+                )
+                for name, overrides in (
+                    ("without_owner_decision", {"owner_decision": None}),
+                    ("blank_owner_decision", {"owner_decision": " "}),
+                    ("without_receipt", {"review_receipt": None}),
+                    ("second_repair", {"repairs": 2}),
+                    ("numbered_one", {"round_number": 1}),
+                )
+            ),
+            (
+                "SEIT-EMV-022",
                 "implementation_planning_wave_second_repair",
                 "implementation",
                 planning_contract_implementation(wave={"repairs": 2}),
@@ -2350,6 +2396,16 @@ def cases() -> list[tuple[str, str, str, object, str]]:
                             "sha256": SYN_DIGEST,
                         }
                     },
+                ),
+                "reject",
+            ),
+            (
+                "SEIT-EMV-022",
+                "implementation_planning_wave_unreviewed_with_extra_round",
+                "implementation",
+                unreviewed_planning_implementation(
+                    ["integration_test"],
+                    {"owner_authorized_rounds": [owner_authorized_round()]},
                 ),
                 "reject",
             ),
