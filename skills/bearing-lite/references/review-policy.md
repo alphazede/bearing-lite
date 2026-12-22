@@ -65,12 +65,22 @@ round, a round the owner did not authorize, or a missing deterministic PASS
 after repair returns `HALT`. Automatic confirmation or rereview returns
 `OWNER_AMENDMENT_REQUIRED`.
 
+This gate reviews planning artifacts before dispatch. It never invokes a
+reviewer. Implementation assurance remains governed separately by
+`max_assurance_rounds` and task `required_assurance` / `assurance_rounds`.
+
+Owner presentation and continuation follow `owner-stops.md`: one integrated
+gate includes the bounded grant, first-approval summary or revision diff, open
+decisions, and access to the full frozen package. This adds no reviewer,
+review round, or approval checkpoint and does not alter the bounds above.
+
 ## Extra rounds the owner approves
 
 The budget stays one round. Only the owner can approve another, as a class C
 decision (`owner-stops.md`). A repair or a finding never does, and a delegate
-only when the owner expressly gave them review budgets. Record each approved round in order in `planning_wave.owner_authorized_rounds[]`,
-or on the `planning_corrections[]` entry it belongs to:
+only when the owner expressly gave them review budgets. Record each approved
+round in order in `planning_wave.owner_authorized_rounds[]`, or on the
+`planning_corrections[]` entry it belongs to:
 
 ```json
 {
@@ -96,12 +106,3 @@ To open an extra round, give `evaluatePlanningReview()` the same
 `session_basis`: the `candidate` and `input_digests` they returned for, and the
 `repairs` since, in order. A round without an owner decision returns
 `review_round_limit`, before review and at the final freeze.
-
-This gate reviews planning artifacts before dispatch. It never invokes a
-reviewer. Implementation assurance remains governed separately by
-`max_assurance_rounds` and task `required_assurance` / `assurance_rounds`.
-
-Owner presentation and continuation follow `owner-stops.md`: one integrated
-gate includes the bounded grant, first-approval summary or revision diff, open
-decisions, and access to the full frozen package. This adds no reviewer,
-review round, or approval checkpoint and does not alter the bounds above.
