@@ -156,6 +156,7 @@ function fixture(
 	};
 	return {
 		dir,
+		doc,
 		wave,
 		reviews,
 		extra,
@@ -376,5 +377,186 @@ describe("#303 owner-authorized planning review rounds", () => {
 			evaluatePlanningReview({ ...review, completed_rounds: 2 }).reason,
 			"review_round_invalid",
 		);
+	});
+
+	it("accepts pre-approved future rounds on an earlier receipt and rejects mismatched or omitted ones", (t) => {
+		const fx = fixture(t);
+		const preApproved = [
+			{ round_number: 2, owner_decision: "OD-ROUND-2" },
+			{ round_number: 3, owner_decision: "OD-ROUND-3" },
+		];
+		fx.reviews[1].owner_authorized_rounds = copy(preApproved);
+		fx.save();
+		assert.deepEqual(fx.run().findings, []);
+
+		// Unapproved future round beyond what the wave recorded.
+		fx.reviews[1].owner_authorized_rounds = [
+			...copy(preApproved),
+			{ round_number: 4, owner_decision: "OD-ROUND-4" },
+		];
+		fx.save();
+		rejects(
+			fx.run(),
+			"planning_wave_review_invalid",
+			"owner_authorization_mismatch",
+			2,
+		);
+
+		// Mismatched future round decision.
+		fx.reviews[1].owner_authorized_rounds = [
+			{ round_number: 2, owner_decision: "OD-ROUND-2" },
+			{ round_number: 3, owner_decision: "OD-WRONG" },
+		];
+		fx.save();
+		rejects(
+			fx.run(),
+			"planning_wave_review_invalid",
+			"owner_authorization_mismatch",
+			2,
+		);
+
+		// Omitting a prior approved round.
+		fx.reviews[1].owner_authorized_rounds = [];
+		fx.save();
+		rejects(
+			fx.run(),
+			"planning_wave_review_invalid",
+			"owner_authorization_mismatch",
+			2,
+		);
+
+		// Restore round 2; omitting round 3 on round 3's receipt fails.
+		fx.reviews[1].owner_authorized_rounds = copy(preApproved);
+		fx.reviews[2].owner_authorized_rounds = [
+			{ round_number: 2, owner_decision: "OD-ROUND-2" },
+		];
+		fx.save();
+		rejects(
+			fx.run(),
+			"planning_wave_review_invalid",
+			"owner_authorization_mismatch",
+			3,
+		);
+	});
+
+	it("rejects null and empty owner_authorized_rounds on planning_wave and planning_corrections", (t) => {
+		for (const bad of [null, []]) {
+			const fx = fixture(t, { rounds: 1 });
+			fx.wave.owner_authorized_rounds = bad;
+			rejects(
+				fx.run(),
+				"planning_wave_review_invalid",
+				"owner_authorized_rounds_invalid",
+			);
+
+			const corrFx = fixture(t, { rounds: 1 });
+			corrFx.run();
+			corrFx.doc.journey_settings.planning_corrections = [
+				{
+					correction_id: "CORR-1",
+					from_candidate: copy(corrFx.wave.closing_candidate),
+					required_sessions: NAMES,
+					sessions: copy(corrFx.wave.sessions),
+					reviews: 1,
+					repairs: 0,
+					closure: "deterministic_PASS",
+					candidate_digest: corrFx.wave.candidate_digest,
+					closing_candidate: copy(corrFx.wave.closing_candidate),
+					owner_authorized_rounds: bad,
+				},
+			];
+			const result = corrFx.run();
+			rejects(
+				result,
+				"planning_wave_review_invalid",
+				"owner_authorized_rounds_invalid",
+			);
+			assert.ok(
+				result.findings.some(
+					(finding) =>
+						finding.code === "planning_wave_review_invalid" &&
+						finding.reason === "owner_authorized_rounds_invalid" &&
+						finding.correction_id === "CORR-1",
+				),
+				JSON.stringify(result.findings),
+			);
+		}
+	});
+
+	it("enforces the per-round repair cap and array shape on session_basis.repairs", (t) => {
+		const fx = fixture(t, { rounds: 3, lastRepaired: false });
+		fx.run();
+		const twoRepairs = [fx.wave.repair, fx.extra[0].repair];
+		const auth2 = [{ round_number: 2, owner_decision: "OD-ROUND-2" }];
+		const auth3 = [...auth2, { round_number: 3, owner_decision: "OD-ROUND-3" }];
+
+		// Round 2 with 2 chained passing repairs exceeds 1-per-round cap.
+		const round2OverCap = {
+			...fx.reviews[2],
+			plan_dir: fx.dir,
+			round_number: 2,
+			completed_rounds: 2,
+			owner_authorized_rounds: auth2,
+			session_basis: {
+				candidate: fx.reviews[0].candidate,
+				input_digests: fx.reviews[0].input_digests,
+				repairs: twoRepairs,
+			},
+		};
+		assert.deepEqual(evaluatePlanningReview(round2OverCap), {
+			outcome: "NEEDS_MORE_EVIDENCE",
+			reason: "planning_sessions_incomplete",
+		});
+
+		// Round 3 with basis from round 2 and 2 chained repairs exceeds cap (3 - 2 = 1).
+		const round3From2OverCap = {
+			...fx.reviews[2],
+			plan_dir: fx.dir,
+			owner_authorized_rounds: auth3,
+			session_basis: {
+				round_number: 2,
+				candidate: fx.reviews[0].candidate,
+				input_digests: fx.reviews[0].input_digests,
+				repairs: twoRepairs,
+			},
+		};
+		assert.deepEqual(evaluatePlanningReview(round3From2OverCap), {
+			outcome: "NEEDS_MORE_EVIDENCE",
+			reason: "planning_sessions_incomplete",
+		});
+
+		// Non-array session_basis.repairs fails closed even when basis matches candidate.
+		for (const repairs of [null, {}, "none"]) {
+			const nonArray = {
+				...fx.reviews[0],
+				plan_dir: fx.dir,
+				round_number: 2,
+				completed_rounds: 2,
+				owner_authorized_rounds: auth2,
+				session_basis: {
+					candidate: fx.reviews[0].candidate,
+					input_digests: fx.reviews[0].input_digests,
+					repairs,
+				},
+			};
+			assert.deepEqual(evaluatePlanningReview(nonArray), {
+				outcome: "NEEDS_MORE_EVIDENCE",
+				reason: "planning_sessions_incomplete",
+			});
+		}
+
+		// Round 3 with basis from round 1 and 2 chained repairs still passes (3 - 1 = 2).
+		const round3From1Valid = {
+			...fx.reviews[2],
+			plan_dir: fx.dir,
+			owner_authorized_rounds: auth3,
+			session_basis: {
+				round_number: 1,
+				candidate: fx.reviews[0].candidate,
+				input_digests: fx.reviews[0].input_digests,
+				repairs: twoRepairs,
+			},
+		};
+		assert.equal(evaluatePlanningReview(round3From1Valid).outcome, "PASS");
 	});
 });
