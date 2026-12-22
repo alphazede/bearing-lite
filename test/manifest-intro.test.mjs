@@ -104,6 +104,39 @@ describe("#277 DoD Manifest intro", () => {
 		);
 	});
 
+	it("accepts test/tests/testing work phrasing", () => {
+		assert.deepEqual(
+			intro({
+				lede: "We will run the login limit tests. The result is a report of which cases passed. Production stays untouched.",
+			}),
+			[],
+		);
+	});
+
+	it("accepts colon forms for result and deliverable", () => {
+		assert.deepEqual(
+			intro({
+				lede: "Fix the sign-in timeout. The result: a tested patch. The sign-in flow stays the same.",
+			}),
+			[],
+		);
+		assert.deepEqual(
+			intro({
+				lede: "Fix the sign-in timeout. Deliverable: a tested patch. The sign-in flow stays the same.",
+			}),
+			[],
+		);
+	});
+
+	it("strips coordinated negated code and configuration exclusions", () => {
+		assert.deepEqual(
+			intro({
+				lede: "No code changes or configuration changes. The result is three waves of work.",
+			}),
+			unclear("kind_of_work"),
+		);
+	});
+
 	it("reports a missing intro, and skips packages without a Manifest or from before the planning wave", () => {
 		assert.deepEqual(
 			intro({ title: "Plan", lede: "  " }),
