@@ -92,6 +92,50 @@ function verifyDigest(model, bytes) {
 	}
 }
 
+function viewSpec(model) {
+	if (!model || typeof model !== "object") return null;
+	if (
+		model.view &&
+		typeof model.view === "object" &&
+		!Array.isArray(model.view)
+	) {
+		return model.view;
+	}
+	if (
+		Array.isArray(model.views) &&
+		model.views[0] &&
+		typeof model.views[0] === "object" &&
+		!Array.isArray(model.views[0])
+	) {
+		return model.views[0];
+	}
+	return null;
+}
+
+function hasPlannedBinding(model) {
+	return Boolean(viewSpec(model) || model?.digest);
+}
+
+function normalizeViewFormat(view) {
+	return String(view?.format || "").toLowerCase();
+}
+
+function selectModelView(model, supplements = []) {
+	const planned = viewSpec(model);
+	if (planned) {
+		return { view: planned, digest: model.digest };
+	}
+	if (hasPlannedBinding(model)) {
+		return { view: null, digest: model.digest };
+	}
+	const entry = supplements.find((row) => row?.model_id === model?.id);
+	const view =
+		entry?.view && typeof entry.view === "object" && !Array.isArray(entry.view)
+			? entry.view
+			: null;
+	return { view, digest: entry?.digest };
+}
+
 function loadVerifiedMermaidView(model, assetRoot) {
 	if (model.mode !== "diagram-assisted" || !model.view.path) {
 		throw new RenderError(
@@ -125,9 +169,13 @@ module.exports = {
 	MAX_TEXT_VIEW_BYTES,
 	RenderError,
 	bindingRequirement,
+	hasPlannedBinding,
 	loadVerifiedMermaidView,
 	normalizeDigest,
+	normalizeViewFormat,
 	resolveUnder,
+	selectModelView,
 	sha256Hex,
 	verifyDigest,
+	viewSpec,
 };

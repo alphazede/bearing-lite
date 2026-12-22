@@ -31,7 +31,11 @@ const crypto = require("node:crypto");
 const { StringDecoder } = require("node:string_decoder");
 const { isDeepStrictEqual } = require("node:util");
 
-const { loadVerifiedMermaidView } = require("./manifest-view-binding.cjs");
+const {
+	loadVerifiedMermaidView,
+	normalizeViewFormat,
+	selectModelView,
+} = require("./manifest-view-binding.cjs");
 const { checkReviewRounds } = require("./assurance-budget.cjs");
 const { checkRegisterFiles } = require("./register-precheck.cjs");
 const { evaluate: evaluateReadySet } = require("./ready-set.cjs");
@@ -787,20 +791,17 @@ function checkManifestProjection(
 	}
 	for (const model of sections.models) {
 		if (!["diagram-assisted", "sysml-v2"].includes(model?.mode)) continue;
-		const views = model.view ? [model.view] : rows(model.views);
-		const supplement = rows(manifest.closeout?.model_views).filter(
-			(row) => row?.model_id === model.id,
+		const { view, digest } = selectModelView(
+			model,
+			rows(manifest.closeout?.model_views),
 		);
-		let bound = [...views, ...supplement.map((row) => row.view)].some(
-			(view) =>
-				["svg", "png"].includes(view?.format) &&
-				(text(view.path) || (view.format === "svg" && text(view.inline))),
-		);
-		const view = views[0] || supplement[0]?.view;
+		const format = normalizeViewFormat(view);
+		let bound =
+			["svg", "png"].includes(format) &&
+			(text(view?.path) || (format === "svg" && text(view?.inline)));
 		let reason;
-		if (view?.format === "mermaid") {
+		if (format === "mermaid") {
 			try {
-				const digest = views[0] ? model.digest : supplement[0].digest;
 				loadVerifiedMermaidView(
 					{ id: model.id, mode: model.mode, view, digest },
 					dir,
@@ -810,7 +811,7 @@ function checkManifestProjection(
 					code: "manifest_model_view_unrendered",
 					id: model.id ?? null,
 					mode: model.mode,
-					format: view.format,
+					format,
 					...(stage === "draft" ? { blocking: false } : {}),
 				});
 			} catch (error) {

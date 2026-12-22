@@ -597,8 +597,37 @@ describe("S3 DoD Manifest template, schema, and renderer", () => {
 		model.digest = digest;
 		writeFixture(dir, doc);
 		assert.ok(planPackage.freeze(dir).findings.some(unrendered));
+		model.views = [{ format: "Mermaid", path: view.path }, svgView];
+		writeFixture(dir, doc);
+		const mixedFinal = planPackage.freeze(dir);
+		assert.equal(mixedFinal.outcome, "FAIL", JSON.stringify(mixedFinal));
+		assert.ok(
+			mixedFinal.findings.some(
+				(finding) => unrendered(finding) && finding.blocking !== false,
+			),
+			JSON.stringify(mixedFinal),
+		);
+		const mixedDraft = planPackage.freeze(dir, { stage: "draft" });
+		assert.equal(mixedDraft.outcome, "PASS", JSON.stringify(mixedDraft));
+		assert.equal(mixedDraft.findings.find(unrendered)?.blocking, false);
+
+		model.views = [{ path: view.path }, svgView];
+		writeFixture(dir, doc);
+		const missingFormat = planPackage.freeze(dir);
+		assert.equal(missingFormat.outcome, "FAIL", JSON.stringify(missingFormat));
+		assert.ok(
+			missingFormat.findings.some(
+				(f) => f.code === "manifest_model_view_missing" && f.id === model.id,
+			),
+			JSON.stringify(missingFormat),
+		);
+
 		model.views = [svgView, view];
 		model.digest = `sha256:${sha256Hex(Buffer.from(SAFE_SVG))}`;
+		writeFixture(dir, doc);
+		assert.equal(planPackage.freeze(dir).outcome, "PASS");
+
+		model.views = [{ format: "SVG", path: "views/model.svg" }];
 		writeFixture(dir, doc);
 		assert.equal(planPackage.freeze(dir).outcome, "PASS");
 
@@ -617,6 +646,23 @@ describe("S3 DoD Manifest template, schema, and renderer", () => {
 		};
 		writeFixture(dir, doc);
 		assert.ok(planPackage.freeze(dir).findings.some(unrendered));
+
+		model.view = { path: view.path };
+		writeFixture(dir, doc);
+		const invalidWithSupplement = planPackage.freeze(dir);
+		assert.equal(
+			invalidWithSupplement.outcome,
+			"FAIL",
+			JSON.stringify(invalidWithSupplement),
+		);
+		assert.ok(
+			invalidWithSupplement.findings.some(
+				(f) => f.code === "manifest_model_view_missing" && f.id === model.id,
+			),
+			JSON.stringify(invalidWithSupplement),
+		);
+
+		model.view = view;
 		delete doc.dod_manifest.closeout;
 
 		const schema = JSON.parse(readFileSync(SCHEMA, "utf8"));
