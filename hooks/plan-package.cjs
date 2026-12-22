@@ -1447,6 +1447,8 @@ function checkReviewRepairPaths(
 				typeof rawReview === "object" &&
 				!Array.isArray(rawReview) &&
 				rawReview.round_number === expectedRound &&
+				rawReview.completed_rounds === expectedRound &&
+				rawReview.aggregation_complete === true &&
 				(correctionId === null
 					? rawReview.correction_id === undefined
 					: rawReview.correction_id === correctionId)
@@ -1476,23 +1478,21 @@ function checkReviewRepairPaths(
 				!roundRepaired &&
 				(wave.closing_candidate === undefined ||
 					sameCandidate(review.candidate, wave.closing_candidate));
-			const verifiedSnapshot = inheritedSnapshot.length
-				? inheritedSnapshot
-				: isLatestRound && packageMatchesCandidate
+			const packageSnapshot =
+				isLatestRound && packageMatchesCandidate
 					? fallbackDigests(review.candidate)
 					: [];
-			const effectiveDigests = isCandidateSnapshot(
-				review.input_digests,
-				review.candidate,
-			)
-				? review.input_digests
-				: verifiedSnapshot.length
-					? verifiedSnapshot
-					: hasValidDigests(review.input_digests)
-						? review.input_digests
-						: hasValidDigests(round.input_digests)
-							? round.input_digests
-							: [];
+			const effectiveDigests = packageSnapshot.length
+				? packageSnapshot
+				: isCandidateSnapshot(review.input_digests, review.candidate)
+					? review.input_digests
+					: inheritedSnapshot.length
+						? inheritedSnapshot
+						: hasValidDigests(review.input_digests)
+							? review.input_digests
+							: hasValidDigests(round.input_digests)
+								? round.input_digests
+								: [];
 			const missing_paths = missingRepairPaths({
 				...review,
 				input_digests: effectiveDigests,
