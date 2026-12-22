@@ -539,13 +539,17 @@ describe("plan-package (#121 freeze guards)", () => {
 });
 
 describe("plan-package (#153 complete manifest projection)", () => {
-	const fixture = (name = "complete") =>
-		JSON.parse(
+	const fixture = (name = "complete") => {
+		const doc = JSON.parse(
 			readFileSync(
 				path.join(ROOT, `test/fixtures/manifest-${name}.json`),
 				"utf8",
 			),
 		);
+		doc.dod_manifest.lede =
+			"This is a code change to the package check. The result is a tested patch.";
+		return doc;
+	};
 	// Real freeze inputs: each mutation keeps the source digest valid.
 	const run = (doc) => {
 		const dir = mkdtempSync(path.join(os.tmpdir(), "manifest-freeze-"));

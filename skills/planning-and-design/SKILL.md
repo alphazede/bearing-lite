@@ -67,6 +67,8 @@ owner question box (`OWNER_DECISION_REQUIRED`), even under delegation.
    Make the first implementation slice a preflight slice that runs every planned command in dry-run or `--version` form on every target host in parallel; any phase that builds a host ends by running that repository's real gate on it. When work crosses a target host, state in the plan and `handoff.md` how the exact candidate and its proof travel to the target host, who may approve that transport (owner or explicit delegate within `authority.json`), and what may land locally when the host gate cannot run.
 4. Assemble `implementation.json` and the DoD Manifest (one plan per phase). Copy specialist-owned
    decisions faithfully per `../bearing-lite/references/planning-assembly.md`;
+   open the Manifest by saying what work is about to be done, per
+   `references/artifact-grammar.md#dod-manifest-intro`;
    choose no new roles or capability defaults. Record `planning_wave` (`required_sessions`, `review_requested`); append post-approval corrections to `planning_corrections` without mutating round 1.
 5. Check your own final package: run the repository gate once at assembly
    alongside the register precheck at its final stage with `--seit` and the advisory SEIT command check (`plan-package.cjs commands`; repair its findings before final freeze), every
