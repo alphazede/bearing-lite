@@ -1369,20 +1369,58 @@ describe("#304 planning review repair paths", () => {
 			],
 		);
 
-		// A missing final_technical_plan omitted from manifest_digest is not attributed to an earlier matching review via package fallback.
+		// A missing or malformed final_technical_plan is not ignored when reconstructing package fallback.
+		for (const badLate of [
+			{ path: `${PLAN}/pending-technical-plan.md`, sha256: sha("# Pending") },
+			{ path: null, sha256: sha("# Malformed") },
+		]) {
+			assert.deepEqual(
+				freezeImpl({
+					final_technical_plan: badLate,
+					planning_wave: {
+						review_receipt: r1NoInputs,
+						repairs: 0,
+					},
+				}),
+				[],
+			);
+		}
+
+		// Duplicate package input paths fail candidate-snapshot validation and do not emit a fallback advisory.
+		const dupSeitBytes = JSON.stringify({
+			source_baseline: {
+				planning_inputs: [
+					{ path: REVIEWED[0], sha256: sha(REVIEWED[0]) },
+					{ path: REVIEWED[0], sha256: sha(REVIEWED[0]) },
+				],
+			},
+		});
+		writeFileSync(path.join(dir, "seit.json"), dupSeitBytes);
+		const dupManifestDigest = sha(
+			[sha(REVIEWED[0]), sha(REVIEWED[0]), sha(dupSeitBytes)].join("\n"),
+		);
+		const dupCandidate = {
+			candidate_ref: "plan",
+			candidate_revision: "r1-dup",
+			candidate_digest: dupManifestDigest,
+		};
+		const dupReceipt = writeReceipt("r1-dup-inputs.json", {
+			...reviewWithoutInputs,
+			candidate: dupCandidate,
+			repair_paths: [`${PLAN}/seit.json`],
+		});
 		assert.deepEqual(
 			freezeImpl({
-				final_technical_plan: {
-					path: `${PLAN}/pending-technical-plan.md`,
-					sha256: sha("# Pending"),
-				},
+				planning_review: { candidate_digest: dupManifestDigest },
 				planning_wave: {
-					review_receipt: r1NoInputs,
+					review_receipt: dupReceipt,
+					closing_candidate: dupCandidate,
 					repairs: 0,
 				},
 			}),
 			[],
 		);
+		writeFileSync(path.join(dir, "seit.json"), seitBytes);
 
 		// When a later correction exists, Round 2 of planning_wave is not latest and does not fall back.
 		assert.deepEqual(

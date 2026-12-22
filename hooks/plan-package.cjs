@@ -1377,10 +1377,12 @@ function checkReviewRepairPaths(
 		sha256(rows.map((row) => row.sha256).join("\n")) ===
 			candidate?.candidate_digest;
 	const fallbackDigests = (candidate) => {
-		if (hasValidDigests(inputDigests)) return inputDigests;
+		if (inputDigests !== undefined) {
+			return isCandidateSnapshot(inputDigests, candidate) ? inputDigests : [];
+		}
 		const resolvedDir = path.resolve(dir);
 		const root = repoRoot(resolvedDir);
-		const inputs = planningInputs(seit, implementation).filter(validDigestPath);
+		const inputs = [...planningInputs(seit, implementation)];
 		const seitPath = path.join(resolvedDir, "seit.json");
 		if (fs.existsSync(seitPath)) {
 			try {
