@@ -1009,6 +1009,12 @@ export function loadVerifiedView(model, assetRoot) {
 		return loadVerifiedMermaidView({ ...model, view: spec }, assetRoot);
 	}
 	const view = loadView(model, assetRoot);
+	if (!view) {
+		throw new RenderError(
+			"MISSING_VIEW",
+			`${model?.id || "model"} has no view binding.\n${bindingRequirement(model?.id)}`,
+		);
+	}
 	verifyDigest(model, view.bytes);
 	return view;
 }

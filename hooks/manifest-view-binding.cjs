@@ -120,7 +120,7 @@ function hasPlannedBinding(model) {
 }
 
 function normalizeViewFormat(view) {
-	return String(view?.format || "").toLowerCase();
+	return typeof view?.format === "string" ? view.format.toLowerCase() : "";
 }
 
 function selectModelView(model, supplements = []) {
