@@ -25,7 +25,7 @@
       "reason": "The repository already has a test runner and this work needs no new tool."
     },
     "planning_review": {
-      "candidate_digest": "26aab423a157e82dbb5af1162f3420389a86118cbe6b83e61fee638345546883"
+      "candidate_digest": "34f4392fe86c4eebd37f4429d129d0757378303b0ca40947024278f020fe6fa6"
     },
     "review_rounds": [
       {
@@ -50,11 +50,11 @@
       "reviews": 0,
       "repairs": 0,
       "closure": "deterministic_PASS",
-      "candidate_digest": "26aab423a157e82dbb5af1162f3420389a86118cbe6b83e61fee638345546883",
+      "candidate_digest": "34f4392fe86c4eebd37f4429d129d0757378303b0ca40947024278f020fe6fa6",
       "closing_candidate": {
         "candidate_ref": "json-output-plan",
         "candidate_revision": "r1",
-        "candidate_digest": "26aab423a157e82dbb5af1162f3420389a86118cbe6b83e61fee638345546883"
+        "candidate_digest": "34f4392fe86c4eebd37f4429d129d0757378303b0ca40947024278f020fe6fa6"
       }
     }
   },

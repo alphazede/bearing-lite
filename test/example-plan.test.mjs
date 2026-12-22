@@ -131,6 +131,17 @@ describe("#298 sample plan", () => {
 		assert.match(wc003.pass_fail_rule, /standard error|stderr/i);
 	});
 
+	it("checks raw stdout single-line and trailing newline in SEIT-WC-001 procedure and evidence", () => {
+		const seit = JSON.parse(read(`${EXAMPLE}/seit.json`));
+		const wc001 = seit.proof_cases.find((row) => row.id === "SEIT-WC-001");
+		assert.ok(wc001, "SEIT-WC-001");
+		for (const field of ["stimulus_or_procedure", "observable_evidence"]) {
+			assert.match(wc001[field], /raw (standard output|stdout)/i, field);
+			assert.match(wc001[field], /one line|single[- ]line/i, field);
+			assert.match(wc001[field], /newline/i, field);
+		}
+	});
+
 	it("carries all wave W1 entry and exit criteria from the technical plan", () => {
 		const plan = JSON.parse(read(`${EXAMPLE}/implementation.json`));
 		const wave = plan.waves[0];

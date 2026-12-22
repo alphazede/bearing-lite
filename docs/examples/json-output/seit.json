@@ -134,13 +134,13 @@
         "The candidate is checked out.",
         "The three-word sample file from the fixtures exists."
       ],
-      "stimulus_or_procedure": "Run word-count on the three-word file with --json and parse standard output.",
+      "stimulus_or_procedure": "Run word-count on the three-word file with --json, check that raw standard output is one line ending in a trailing newline, and parse standard output as JSON.",
       "expected_result": "One JSON object with words 3, lines 1 and bytes 14, and exit code 0.",
-      "observable_evidence": "The parsed object and the exit code in the test report.",
+      "observable_evidence": "The raw standard output single-line and trailing-newline check, the parsed JSON object, and the exit code in the test report.",
       "pass_fail_rule": "PASS if standard output is one JSON object on one line followed by a trailing newline with all three matching integers and the exit code is 0; FAIL otherwise.",
       "method_fields": {
         "test_level": "command",
-        "expected_output": "{\"words\":3,\"lines\":1,\"bytes\":14}"
+        "expected_output": "{\"words\":3,\"lines\":1,\"bytes\":14}\n"
       },
       "negative_or_failure_case": "A result with a missing field, a string value or a second line fails."
     },
