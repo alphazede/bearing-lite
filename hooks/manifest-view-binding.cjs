@@ -113,7 +113,12 @@ function viewSpec(model) {
 }
 
 function hasPlannedBinding(model) {
-	return Boolean(viewSpec(model) || model?.digest);
+	if (!model || typeof model !== "object") return false;
+	return Boolean(
+		model.view != null ||
+			(Array.isArray(model.views) && model.views.length > 0) ||
+			model.digest,
+	);
 }
 
 function normalizeViewFormat(view) {
