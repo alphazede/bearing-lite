@@ -1,3 +1,4 @@
+# yamllint disable rule:line-length
 name: CodeQL
 
 # Advanced setup, not default setup: default setup does not analyze pull
