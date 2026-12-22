@@ -144,7 +144,9 @@ describe("issue #271 documented Mermaid-to-SVG path", () => {
 			skill,
 			/the final freeze refuses it \(`manifest_model_view_unrendered`\)/,
 		);
-		const assembly = flat("skills/bearing-lite/references/planning-assembly.md");
+		const assembly = flat(
+			"skills/bearing-lite/references/planning-assembly.md",
+		);
 		assert.match(
 			assembly,
 			/packet's write set includes each diagram source and its rendered SVG path \(`model\.mmd` and `model\.svg`\)/,

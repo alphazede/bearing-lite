@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Fail the final planning freeze with `manifest_model_view_unrendered` when an activated `diagram-assisted` model is bound only to Mermaid source, so the owner is never asked to approve a DoD Manifest that shows source text in place of a diagram. A draft freeze reports the same finding as advisory. The MBSE packet's write set now includes the rendered SVG path, and a missing local renderer is a typed gap. ([#306](https://github.com/alphazede/bearing-lite/issues/306))
+- Fail the final planning freeze with `manifest_model_view_unrendered` when an activated `diagram-assisted` model is bound only to Mermaid source, so the owner is never asked to approve a DoD Manifest that shows source text in place of a diagram. A draft freeze reports the same finding as advisory. The MBSE packet's write set now includes the rendered SVG path, and a missing local renderer is a typed gap. ([#306](https://github.com/alphazede/bearing-lite/issues/306), [PR #307](https://github.com/alphazede/bearing-lite/pull/307))
   A plan already frozen with a Mermaid view fails if it is frozen again; bind a rendered SVG or PNG first.
 - Record live execution of all seven hooks on AGY 1.5.12 in the compatibility matrix. ([PR #305](https://github.com/alphazede/bearing-lite/pull/305))
 - State in the live-wave reference that wave descriptor `roles` entries are keyed by the `--slice` value, so a descriptor keyed by role name no longer fails a live launch before the agent starts. ([Alphazedehq#893](https://github.com/alphazede/Alphazedehq/issues/893))
