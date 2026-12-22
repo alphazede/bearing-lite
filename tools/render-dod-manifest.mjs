@@ -18,7 +18,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import bindings from "../hooks/manifest-view-binding.cjs";
 
-const { MAX_TEXT_VIEW_BYTES, loadVerifiedMermaidView, verifyDigest } = bindings;
+const {
+	MAX_TEXT_VIEW_BYTES,
+	hasPlannedBinding,
+	loadVerifiedMermaidView,
+	normalizeViewFormat,
+	verifyDigest,
+	viewSpec,
+} = bindings;
 export const {
 	RenderError,
 	bindingRequirement,
@@ -867,23 +874,6 @@ function modelActivated(model) {
 	return true;
 }
 
-function viewSpec(model) {
-	if (!model) return null;
-	if (model.view && typeof model.view === "object") return model.view;
-	if (
-		Array.isArray(model.views) &&
-		model.views[0] &&
-		typeof model.views[0] === "object"
-	) {
-		return model.views[0];
-	}
-	return null;
-}
-
-function hasPlannedBinding(model) {
-	return Boolean(viewSpec(model) || (model && model.digest));
-}
-
 function indexSupplementalModelViews(closeout, planningModels) {
 	const indexed = new Map();
 	const raw = closeout && closeout.model_views;
@@ -972,7 +962,7 @@ function indexSupplementalModelViews(closeout, planningModels) {
 function loadView(model, assetRoot) {
 	const spec = viewSpec(model);
 	if (!spec) return null;
-	const format = String(spec.format || "").toLowerCase();
+	const format = normalizeViewFormat(spec);
 	if (format !== "svg" && format !== "png") {
 		throw new RenderError(
 			"MISSING_VIEW",
@@ -1015,7 +1005,7 @@ function loadView(model, assetRoot) {
 
 export function loadVerifiedView(model, assetRoot) {
 	const spec = viewSpec(model);
-	if (String(spec?.format || "").toLowerCase() === "mermaid") {
+	if (normalizeViewFormat(spec) === "mermaid") {
 		return loadVerifiedMermaidView({ ...model, view: spec }, assetRoot);
 	}
 	const view = loadView(model, assetRoot);
