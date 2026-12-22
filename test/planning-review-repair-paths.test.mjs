@@ -354,6 +354,8 @@ describe("#304 planning review repair paths", () => {
 		// The packet itself does not say that Reviewer repair was enabled.
 		const { reviewer_repair: _, ...review } = packet(root, {
 			repair_paths: ORCHESTRATOR_OWNED,
+			completed_rounds: 1,
+			aggregation_complete: true,
 		});
 		assert.deepEqual(freezeWith(true, review), [
 			{
@@ -378,6 +380,8 @@ describe("#304 planning review repair paths", () => {
 			...reviewWithoutInputs
 		} = packet(root, {
 			repair_paths: ORCHESTRATOR_OWNED,
+			completed_rounds: 1,
+			aggregation_complete: true,
 		});
 		const bytes = JSON.stringify(reviewWithoutInputs);
 		writeFileSync(path.join(dir, "planning-review.json"), bytes);
@@ -495,6 +499,8 @@ describe("#304 planning review repair paths", () => {
 			...reviewWithoutInputs
 		} = packet(root, {
 			repair_paths: [...REVIEWED],
+			completed_rounds: 1,
+			aggregation_complete: true,
 		});
 		const boundReview = {
 			...reviewWithoutInputs,
@@ -574,9 +580,17 @@ describe("#304 planning review repair paths", () => {
 	it("checks owner_authorized_rounds receipts on planning_wave and planning_corrections", (t) => {
 		const root = checkout(t);
 		const dir = path.join(root, PLAN);
-		const completeReview = packet(root, { repair_paths: REVIEWED });
+		const completeReview = packet(root, {
+			repair_paths: REVIEWED,
+			completed_rounds: 1,
+			aggregation_complete: true,
+		});
 		delete completeReview.reviewer_repair;
-		const incompleteReview = packet(root, { repair_paths: ORCHESTRATOR_OWNED });
+		const incompleteReview = packet(root, {
+			repair_paths: ORCHESTRATOR_OWNED,
+			completed_rounds: 1,
+			aggregation_complete: true,
+		});
 		delete incompleteReview.reviewer_repair;
 		const writeReceipt = (name, review) => {
 			const bytes = JSON.stringify(review);
@@ -917,7 +931,11 @@ describe("#304 planning review repair paths", () => {
 			reviewer_repair: _rr,
 			input_digests: _id,
 			...rawReviewWithoutInputs
-		} = packet(root, { repair_paths: [...REVIEWED] });
+		} = packet(root, {
+			repair_paths: [...REVIEWED],
+			completed_rounds: 1,
+			aggregation_complete: true,
+		});
 		const reviewWithoutInputs = {
 			...rawReviewWithoutInputs,
 			candidate: {
@@ -1576,6 +1594,78 @@ describe("#304 planning review repair paths", () => {
 				},
 			}),
 			[],
+		);
+
+		// Pending extra-round receipts (completed_rounds < round_number or aggregation_complete !== true) emit no advisory and do not seed epoch inheritance.
+		const r2Pending = writeReceipt("r2-pending.json", {
+			...reviewWithoutInputs,
+			candidate: r2Candidate,
+			round_number: 2,
+			completed_rounds: 1,
+			aggregation_complete: false,
+			input_digests: r2Digests,
+			repair_paths: [r2Scope[1]],
+		});
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1WithInputs,
+					repairs: 1,
+					repair: {
+						from_candidate: c1,
+						to_candidate: r2Candidate,
+						deterministic_gate: "PASS",
+					},
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2Pending,
+							repairs: 0,
+						},
+						{
+							round_number: 3,
+							owner_decision: "OD-3",
+							review_receipt: r3MissingFirstOnB,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[],
+		);
+
+		// A stale path in receipt input_digests with matching digests cannot hide an uncovered file in the verified current package.
+		const r2StaleReceiptPath = writeReceipt("r2-stale-receipt-path.json", {
+			...reviewWithoutInputs,
+			round_number: 2,
+			completed_rounds: 2,
+			input_digests: stalePathRows,
+			repair_paths: [...REVIEWED.slice(1), staleAlias, laterFile],
+		});
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1NoInputs,
+					repairs: 0,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2StaleReceiptPath,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[
+				{
+					code: CODE,
+					round_number: 2,
+					missing_paths: [REVIEWED[0]],
+					blocking: false,
+				},
+			],
 		);
 
 		// When a later correction exists, Round 2 of planning_wave is not latest and does not fall back.
