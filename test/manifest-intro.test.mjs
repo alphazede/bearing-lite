@@ -63,6 +63,47 @@ describe("#277 DoD Manifest intro", () => {
 		);
 	});
 
+	it("accepts plain-English work verbs, contractions, line breaks, and deliverable phrases", () => {
+		for (const sentence of [
+			"Documents the webhook retry policy. The result is an operator guide.",
+			"Hardens the token parser against malformed input. The result is a tested patch.",
+			"Audits session cookie flags across services. The result is a security report.",
+			"Defines the billing event schema. The result is a versioned schema file.",
+			"Benchmarks the query planner under load. The result is a latency report.",
+			"Speeds up cold starts in the worker. The result is a faster worker.",
+			"Optimizes image resizing in the pipeline. The result is a tested patch.",
+			"Cleans up dead feature flags in checkout. The result is a smaller bundle.",
+			"Deploys the billing webhook service. The result is a live endpoint.",
+			"Verifies backup restores on staging. The result is a signed report.",
+		]) {
+			assert.deepEqual(intro({ lede: sentence }), [], sentence);
+		}
+		for (const sentence of [
+			"Fixes the sign-in timeout. You'll get a tested patch.",
+			"Audits the export job. You\u2019ll receive a report.",
+			"This fixes login.\nThe result\nis a tested patch.",
+			"Audits the export job. It outputs a report.",
+			"Configures the gateway rules. It yields a verified config.",
+			"Fixes the sign-in timeout. It ships a tested patch.",
+			"Documents the release steps. It leaves you with a guide.",
+		]) {
+			assert.deepEqual(intro({ lede: sentence }), [], sentence);
+		}
+	});
+
+	it("does not let negated exclusions satisfy kind_of_work", () => {
+		assert.deepEqual(
+			intro({ lede: "The result is three waves of work. No code changes." }),
+			unclear("kind_of_work"),
+		);
+		assert.deepEqual(
+			intro({
+				lede: "This is a specification revision. It rewrites ten specs. The result is ten updated documents. No code changes.",
+			}),
+			[],
+		);
+	});
+
 	it("reports a missing intro, and skips packages without a Manifest or from before the planning wave", () => {
 		assert.deepEqual(
 			intro({ title: "Plan", lede: "  " }),
