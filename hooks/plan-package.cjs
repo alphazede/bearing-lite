@@ -1449,6 +1449,11 @@ function checkReviewRepairPaths(
 				rawReview.round_number === expectedRound &&
 				rawReview.completed_rounds === expectedRound &&
 				rawReview.aggregation_complete === true &&
+				(!Array.isArray(rawReview.receipts) ||
+					(rawReview.receipts.length > 0 &&
+						rawReview.receipts.every((receipt) =>
+							["ACCEPT", "PASS", "REPAIR_REQUIRED"].includes(receipt?.verdict),
+						))) &&
 				(correctionId === null
 					? rawReview.correction_id === undefined
 					: rawReview.correction_id === correctionId)
