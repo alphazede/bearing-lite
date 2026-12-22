@@ -413,21 +413,32 @@ describe("#304 planning review repair paths", () => {
 				},
 			],
 		);
-		// Fallback 2: wave.input_digests also omitted; fall back to seit.json + planning_inputs.
+		// Fallback 2: wave.input_digests also omitted; fall back to seit.json + planning_inputs when candidate matches manifest.
 		for (const rel of REVIEWED.slice(0, -1)) {
 			writeFileSync(path.join(root, rel), rel);
 		}
-		writeFileSync(
-			path.join(dir, "seit.json"),
-			JSON.stringify({
-				source_baseline: {
-					planning_inputs: REVIEWED.slice(0, -1).map((file) => ({
-						path: file,
-						sha256: sha(file),
-					})),
-				},
-			}),
+		const seitBytes = JSON.stringify({
+			source_baseline: {
+				planning_inputs: REVIEWED.slice(0, -1).map((file) => ({
+					path: file,
+					sha256: sha(file),
+				})),
+			},
+		});
+		writeFileSync(path.join(dir, "seit.json"), seitBytes);
+		const manifestDigest = sha(
+			[...REVIEWED.slice(0, -1).map((file) => sha(file)), sha(seitBytes)].join(
+				"\n",
+			),
 		);
+		const boundBytes = JSON.stringify({
+			...reviewWithoutInputs,
+			candidate: {
+				...reviewWithoutInputs.candidate,
+				candidate_digest: manifestDigest,
+			},
+		});
+		writeFileSync(path.join(dir, "planning-review.json"), boundBytes);
 		writeFileSync(
 			path.join(dir, "implementation.json"),
 			JSON.stringify({
@@ -436,7 +447,7 @@ describe("#304 planning review repair paths", () => {
 					planning_wave: {
 						review_receipt: {
 							path: "planning-review.json",
-							sha256: sha(bytes),
+							sha256: sha(boundBytes),
 						},
 					},
 				},
@@ -463,18 +474,20 @@ describe("#304 planning review repair paths", () => {
 		for (const rel of [...REVIEWED.slice(0, -1), laterFile]) {
 			writeFileSync(path.join(root, rel), rel);
 		}
-		writeFileSync(
-			path.join(dir, "seit.json"),
-			JSON.stringify({
-				source_baseline: {
-					planning_inputs: [...REVIEWED.slice(0, -1), laterFile].map(
-						(file) => ({
-							path: file,
-							sha256: sha(file),
-						}),
-					),
-				},
-			}),
+		const seitBytes = JSON.stringify({
+			source_baseline: {
+				planning_inputs: [...REVIEWED.slice(0, -1), laterFile].map((file) => ({
+					path: file,
+					sha256: sha(file),
+				})),
+			},
+		});
+		writeFileSync(path.join(dir, "seit.json"), seitBytes);
+		const manifestDigest = sha(
+			[
+				...[...REVIEWED.slice(0, -1), laterFile].map((file) => sha(file)),
+				sha(seitBytes),
+			].join("\n"),
 		);
 		const {
 			reviewer_repair: _rr,
@@ -483,7 +496,14 @@ describe("#304 planning review repair paths", () => {
 		} = packet(root, {
 			repair_paths: [...REVIEWED],
 		});
-		const waveReceiptBytes = JSON.stringify(reviewWithoutInputs);
+		const boundReview = {
+			...reviewWithoutInputs,
+			candidate: {
+				...reviewWithoutInputs.candidate,
+				candidate_digest: manifestDigest,
+			},
+		};
+		const waveReceiptBytes = JSON.stringify(boundReview);
 		writeFileSync(path.join(dir, "planning-review.json"), waveReceiptBytes);
 		// Earlier planning_wave omits input_digests while a later unreviewed correction exists.
 		writeFileSync(
@@ -509,7 +529,7 @@ describe("#304 planning review repair paths", () => {
 		);
 		// When the latest correction has a receipt omitting input_digests, only the latest wave falls back to current package inputs.
 		const corrReceiptBytes = JSON.stringify({
-			...reviewWithoutInputs,
+			...boundReview,
 			correction_id: "c1",
 		});
 		writeFileSync(path.join(dir, "planning-review-c1.json"), corrReceiptBytes);
@@ -722,7 +742,7 @@ describe("#304 planning review repair paths", () => {
 			],
 		);
 
-		// Malformed owner_authorized_rounds entries do not crash and still check valid rounds.
+		// Unauthorized or malformed extra-round rows (leading null, missing round_number, missing owner_decision) emit no advisory.
 		const r3Bad = writeReceipt("planning-review-3-bad.json", {
 			...incompleteReview,
 			round_number: 3,
@@ -743,14 +763,37 @@ describe("#304 planning review repair paths", () => {
 					],
 				},
 			}),
-			[
-				{
-					code: CODE,
-					round_number: 3,
-					missing_paths: [...SPECIALIST_OWNED].sort(),
-					blocking: false,
+			[],
+		);
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1Good,
+					owner_authorized_rounds: [
+						{
+							owner_decision: "OD-2",
+							review_receipt: r2Bad,
+							repairs: 0,
+						},
+					],
 				},
-			],
+			}),
+			[],
+		);
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1Good,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							review_receipt: r2Bad,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[],
 		);
 
 		// Rejected receipts (digest mismatch, round mismatch, correction_id mismatch) emit no advisory.
@@ -855,24 +898,33 @@ describe("#304 planning review repair paths", () => {
 		for (const rel of [...REVIEWED.slice(0, -1), laterFile]) {
 			writeFileSync(path.join(root, rel), rel);
 		}
-		writeFileSync(
-			path.join(dir, "seit.json"),
-			JSON.stringify({
-				source_baseline: {
-					planning_inputs: [...REVIEWED.slice(0, -1), laterFile].map(
-						(file) => ({
-							path: file,
-							sha256: sha(file),
-						}),
-					),
-				},
-			}),
+		const seitBytes = JSON.stringify({
+			source_baseline: {
+				planning_inputs: [...REVIEWED.slice(0, -1), laterFile].map((file) => ({
+					path: file,
+					sha256: sha(file),
+				})),
+			},
+		});
+		writeFileSync(path.join(dir, "seit.json"), seitBytes);
+		const currentManifestDigest = sha(
+			[
+				...[...REVIEWED.slice(0, -1), laterFile].map((file) => sha(file)),
+				sha(seitBytes),
+			].join("\n"),
 		);
 		const {
 			reviewer_repair: _rr,
 			input_digests: _id,
-			...reviewWithoutInputs
+			...rawReviewWithoutInputs
 		} = packet(root, { repair_paths: [...REVIEWED] });
+		const reviewWithoutInputs = {
+			...rawReviewWithoutInputs,
+			candidate: {
+				...rawReviewWithoutInputs.candidate,
+				candidate_digest: currentManifestDigest,
+			},
+		};
 		const writeReceipt = (name, review) => {
 			const bytes = JSON.stringify(review);
 			writeFileSync(path.join(dir, name), bytes);
@@ -922,30 +974,62 @@ describe("#304 planning review repair paths", () => {
 			],
 		);
 
-		// A trailing malformed null row does not steal fallback eligibility from Round 2.
+		// A trailing malformed row (null or {}) does not steal fallback eligibility from Round 2.
+		for (const trailing of [null, {}]) {
+			assert.deepEqual(
+				freezeImpl({
+					planning_wave: {
+						review_receipt: r1NoInputs,
+						owner_authorized_rounds: [
+							{
+								round_number: 2,
+								owner_decision: "OD-2",
+								review_receipt: r2NoInputs,
+								repairs: 0,
+							},
+							trailing,
+						],
+					},
+				}),
+				[
+					{
+						code: CODE,
+						round_number: 2,
+						missing_paths: [laterFile],
+						blocking: false,
+					},
+				],
+			);
+		}
+
+		// When the receipt and closing candidate match an older digest while the current manifest changed, fallback does not attribute newer files to the older review.
+		const olderCandidate = {
+			candidate_ref: "plan",
+			candidate_revision: "r1-old",
+			candidate_digest: "a".repeat(64),
+		};
+		const r2StaleManifest = writeReceipt("r2-stale-manifest.json", {
+			...reviewWithoutInputs,
+			candidate: olderCandidate,
+			round_number: 2,
+			completed_rounds: 2,
+		});
 		assert.deepEqual(
 			freezeImpl({
 				planning_wave: {
 					review_receipt: r1NoInputs,
+					closing_candidate: olderCandidate,
 					owner_authorized_rounds: [
 						{
 							round_number: 2,
 							owner_decision: "OD-2",
-							review_receipt: r2NoInputs,
+							review_receipt: r2StaleManifest,
 							repairs: 0,
 						},
-						null,
 					],
 				},
 			}),
-			[
-				{
-					code: CODE,
-					round_number: 2,
-					missing_paths: [laterFile],
-					blocking: false,
-				},
-			],
+			[],
 		);
 
 		// A round repaired after review does not fall back to post-repair package inputs.
@@ -1005,18 +1089,29 @@ describe("#304 planning review repair paths", () => {
 			],
 		);
 
-		// Round 3 without sessions inherits Round 2's resubmitted inputs rather than Round 1's wave.input_digests.
+		// Round 3 without sessions inherits Round 2's candidate-bound resubmitted inputs rather than Round 1's wave.input_digests.
 		const r1OnlyFile = `${PLAN}/retired-after-r1.md`;
 		const r2Scope = REVIEWED.slice(0, 2);
+		const r2Digests = r2Scope.map((file) => ({
+			path: file,
+			sha256: sha(file),
+		}));
+		const r2Candidate = {
+			candidate_ref: "plan",
+			candidate_revision: "r2-resubmit",
+			candidate_digest: sha(r2Digests.map((row) => row.sha256).join("\n")),
+		};
 		const r2WithResubmitInputs = writeReceipt("r2-resubmit.json", {
 			...reviewWithoutInputs,
+			candidate: r2Candidate,
 			round_number: 2,
 			completed_rounds: 2,
-			input_digests: r2Scope.map((file) => ({ path: file, sha256: sha(file) })),
+			input_digests: r2Digests,
 			repair_paths: r2Scope,
 		});
 		const r3Inheriting = writeReceipt("r3-inherit.json", {
 			...reviewWithoutInputs,
+			candidate: r2Candidate,
 			round_number: 3,
 			completed_rounds: 3,
 			repair_paths: r2Scope,
@@ -1056,19 +1151,56 @@ describe("#304 planning review repair paths", () => {
 			],
 		);
 
+		// Path-only Round-1 inputs cannot be inherited as an epoch snapshot to hide missing paths on Round 2.
+		const r1PathOnly = writeReceipt("r1-path-only.json", {
+			...reviewWithoutInputs,
+			input_digests: [{ path: REVIEWED[0] }],
+			repair_paths: [...REVIEWED],
+		});
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					review_receipt: r1PathOnly,
+					repairs: 0,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2NoInputs,
+							repairs: 0,
+						},
+					],
+				},
+			}),
+			[
+				{
+					code: CODE,
+					round_number: 2,
+					missing_paths: [laterFile],
+					blocking: false,
+				},
+			],
+		);
+
 		// Round 1's repair changes the candidate (adding laterFile): Round 2 reusing sessions falls back to current package instead of stale Round-1 epoch.
-		const c1 = reviewWithoutInputs.candidate;
+		const r1Digests = REVIEWED.map((file) => ({
+			path: file,
+			sha256: sha(file),
+		}));
+		const c1 = {
+			candidate_ref: "plan",
+			candidate_revision: "r1",
+			candidate_digest: sha(r1Digests.map((row) => row.sha256).join("\n")),
+		};
 		const c2 = {
 			candidate_ref: "plan",
 			candidate_revision: "r2",
-			candidate_digest: "d2",
+			candidate_digest: currentManifestDigest,
 		};
 		const r1WithInputs = writeReceipt("r1-with-inputs.json", {
 			...reviewWithoutInputs,
-			input_digests: REVIEWED.map((file) => ({
-				path: file,
-				sha256: sha(file),
-			})),
+			candidate: c1,
+			input_digests: r1Digests,
 			repair_paths: [...REVIEWED],
 		});
 		const r2AfterRepairNoInputs = writeReceipt("r2-after-repair.json", {
@@ -1113,6 +1245,7 @@ describe("#304 planning review repair paths", () => {
 		const retiredInWaveOnly = `${PLAN}/retired-in-wave-only.md`;
 		const r2InheritsPinnedReceipt = writeReceipt("r2-inherits-receipt.json", {
 			...reviewWithoutInputs,
+			candidate: c1,
 			round_number: 2,
 			completed_rounds: 2,
 			repair_paths: [...REVIEWED],
