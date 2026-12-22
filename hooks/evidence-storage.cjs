@@ -203,7 +203,7 @@ function measure(abs) {
 		if (stat.isFile()) {
 			total.files += 1;
 			total.bytes += stat.size;
-			add("file", rel, stat.mode & 0o111 ? "x" : "-", fileDigest(item));
+			add("file", rel, (stat.mode & 0o777).toString(8), fileDigest(item));
 			return;
 		}
 		if (stat.isSymbolicLink()) {
@@ -323,6 +323,45 @@ function isAtOrInside(candidate, target) {
 	return candidate === target || candidate.startsWith(target + path.sep);
 }
 
+const MAX_SYMLINK_HOPS = 40;
+
+function symlinkTouchesPath(linkPath, targetAbs) {
+	let current = linkPath;
+	for (let hops = 0; hops < MAX_SYMLINK_HOPS; hops += 1) {
+		let stat;
+		try {
+			stat = fs.lstatSync(current);
+		} catch {
+			break;
+		}
+		if (!stat.isSymbolicLink()) break;
+		let rawTarget;
+		try {
+			rawTarget = fs.readlinkSync(current);
+		} catch {
+			return true;
+		}
+		const lexical = path.resolve(path.dirname(current), rawTarget);
+		if (isAtOrInside(lexical, targetAbs)) return true;
+		let next = lexical;
+		try {
+			const realParent = fs.realpathSync(path.dirname(lexical));
+			const resolvedStep = path.join(realParent, path.basename(lexical));
+			if (isAtOrInside(resolvedStep, targetAbs)) return true;
+			next = resolvedStep;
+		} catch {
+			// Parent directory may not exist; continue hopping lexically.
+		}
+		current = next;
+	}
+	try {
+		if (isAtOrInside(fs.realpathSync(linkPath), targetAbs)) return true;
+	} catch {
+		// Dangling link or symlink loop; hop checks above cover intermediate paths.
+	}
+	return false;
+}
+
 /** True when sourceAbs (or any symlink inside it) resolves at or inside targetAbs. */
 function linksIntoPath(sourceAbs, targetAbs) {
 	const walk = (item) => {
@@ -333,20 +372,7 @@ function linksIntoPath(sourceAbs, targetAbs) {
 			return false;
 		}
 		if (stat.isSymbolicLink()) {
-			try {
-				const rawTarget = fs.readlinkSync(item);
-				const lexical = path.resolve(path.dirname(item), rawTarget);
-				if (isAtOrInside(lexical, targetAbs)) return true;
-			} catch {
-				return true;
-			}
-			try {
-				const resolved = fs.realpathSync(item);
-				if (isAtOrInside(resolved, targetAbs)) return true;
-			} catch {
-				// Dangling link or quarantined target; lexical check above covers it.
-			}
-			return false;
+			return symlinkTouchesPath(item, targetAbs);
 		}
 		if (stat.isDirectory()) {
 			for (const name of fs.readdirSync(item)) {

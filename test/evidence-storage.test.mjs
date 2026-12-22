@@ -802,6 +802,112 @@ describe("#301 second-round deletion-safety regressions", () => {
 	});
 });
 
+describe("#301 final surgical polish regressions", () => {
+	it("executes record and clean when build-outputs.mjs is invoked via symlink", (t) => {
+		const linkDir = scratch(t);
+		const linkedCli = path.join(linkDir, "build-outputs-link.mjs");
+		symlinkSync(OUTPUTS, linkedCli);
+
+		const root = scratch(t);
+		put(root, "release/app", "v1\n");
+		put(root, "release-2/app", "v2\n");
+
+		const rec1 = run(
+			linkedCli,
+			"record",
+			"--build-root",
+			root,
+			"--slice",
+			"B1a",
+			"--output",
+			"release",
+			"--path",
+			"release",
+		);
+		assert.equal(rec1.status, 0);
+		assert.ok(rec1.body, "record via symlink must output JSON");
+		assert.equal(rec1.body.path, "release");
+
+		const rec2 = run(
+			linkedCli,
+			"record",
+			"--build-root",
+			root,
+			"--slice",
+			"B1a",
+			"--output",
+			"release",
+			"--path",
+			"release-2",
+		);
+		assert.equal(rec2.status, 0);
+		assert.ok(rec2.body, "second record via symlink must output JSON");
+		assert.equal(rec2.body.path, "release-2");
+
+		const cleaned = run(linkedCli, "clean", "--build-root", root);
+		assert.equal(cleaned.status, 0);
+		assert.ok(cleaned.body, "clean via symlink must output JSON");
+		assert.deepEqual(
+			cleaned.body.results.map((entry) => [entry.path, entry.action]),
+			[["release", "removed"]],
+		);
+	});
+
+	it("changes measure() digest when chmodSync changes 0o755 to 0o655", (t) => {
+		const root = scratch(t);
+		const file = put(root, "release/app", "#!/bin/sh\necho v1\n");
+		chmodSync(file, 0o755);
+		const digest755 = storage.measure(path.join(root, "release")).sha256;
+		chmodSync(file, 0o655);
+		const digest655 = storage.measure(path.join(root, "release")).sha256;
+		assert.notEqual(digest655, digest755);
+	});
+
+	it("prevents clean from deleting an older round when a symlink chain passes through it", (t) => {
+		const root = scratch(t);
+		const outside = scratch(t);
+		const targetFile = put(outside, "target.txt", "external\n");
+
+		put(root, "old/app", "v1\n");
+		symlinkSync(targetFile, path.join(root, "old/hop"));
+
+		const midLink = path.join(outside, "mid");
+		symlinkSync(path.join(root, "old/hop"), midLink);
+
+		put(root, "new/app", "v2\n");
+		symlinkSync("../old/hop", path.join(root, "new/direct"));
+		symlinkSync(midLink, path.join(root, "new/indirect"));
+
+		assert.equal(record(root, "old").status, 0);
+		assert.equal(record(root, "new").status, 0);
+
+		assert.deepEqual(storage.supersededOutputs(root), []);
+		const res = clean(root);
+		assert.equal(res.status, 0);
+		assert.deepEqual(res.body.results, []);
+		assert.ok(existsSync(path.join(root, "old/hop")));
+
+		// Also verify multi-hop alone (without the direct link) blocks deletion.
+		const root2 = scratch(t);
+		const outside2 = scratch(t);
+		const targetFile2 = put(outside2, "target.txt", "external\n");
+		put(root2, "old/app", "v1\n");
+		symlinkSync(targetFile2, path.join(root2, "old/hop"));
+		const midLink2 = path.join(outside2, "mid");
+		symlinkSync(path.join(root2, "old/hop"), midLink2);
+		put(root2, "new/app", "v2\n");
+		symlinkSync(midLink2, path.join(root2, "new/a"));
+
+		assert.equal(record(root2, "old").status, 0);
+		assert.equal(record(root2, "new").status, 0);
+		assert.deepEqual(storage.supersededOutputs(root2), []);
+		const res2 = clean(root2);
+		assert.equal(res2.status, 0);
+		assert.deepEqual(res2.body.results, []);
+		assert.ok(existsSync(path.join(root2, "old/hop")));
+	});
+});
+
 describe("#301 packet guidance", () => {
 	const STORAGE = "skills/bearing-lite/references/storage-lifecycle.md";
 
