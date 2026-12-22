@@ -842,11 +842,11 @@ function checkManifestProjection(
 // #277: what is done to the subject, and what the owner ends up with. The kinds
 // and the wording come from the DoD Manifest intro section of artifact-grammar.md.
 const NEGATED_WORK_EXCLUSION =
-	/\b(?:no|not|without|never)\s+(?:a\s+)?(?:(?:code|configuration)\s+changes?)\b/gi;
+	/\b(?:no|not|without|never)\s+(?:a\s+)?(?:(?:code|configuration)\s+changes?(?:\s+(?:or|and)\s+(?:code|configuration)\s+changes?)*)\b/gi;
 const WORK_KIND =
-	/\b(?:(?:code|configuration) change|bug fix|new feature|specification revision|document writing|test evidence|security hardening|performance|cleanup|research|investigation|release|rollout|setup|migration|speed(?:s|ing)? up|sped up|clean(?:s|ed|ing)? up|ship(?:s|ped|ping)?|verif(?:y|ies|ied|ying)|(?:add|audit|benchmark|build|built|chang|check|configur|correct|creat|defin|deploy|deprecat|document|draft|extract|fix|harden|implement|install|migrat|mov|optimiz|port|profil|publish|refactor|remov|renam|replac|revis|rewrit|updat|upgrad|validat|writ)(?:e?s?|e?d|ing))\b/i;
+	/\b(?:(?:code|configuration) change|bug fix|new feature|specification revision|document writing|test evidence|security hardening|performance|cleanup|research|investigation|release|rollout|setup|migration|test|testing|(?:run(?:s|ning)?|ran|execut(?:e|es|ed|ing))\b[^.?!]*\btests?|speed(?:s|ing)? up|sped up|clean(?:s|ed|ing)? up|ship(?:s|ped|ping)?|verif(?:y|ies|ied|ying)|(?:add|audit|benchmark|build|built|chang|check|configur|correct|creat|defin|deploy|deprecat|document|draft|extract|fix|harden|implement|install|migrat|mov|optimiz|port|profil|publish|refactor|remov|renam|replac|revis|rewrit|updat|upgrad|validat|writ)(?:e?s?|e?d|ing))\b/i;
 const DELIVERABLE =
-	/\b(?:results? (?:is|are|will be)|results in|deliver(?:s|ed|ables?)?|produc(?:e|es|ed|ing)|outputs?|yields?|generat(?:e|es|ed|ing)|ships?|leaves? (?:you )?with|gives?(?: you)?|you(?:'ll|\u2019ll| will)? (?:get|have|receive))\b/i;
+	/\b(?:results?\s*:|(?:results? (?:is|are|will be)|results in|deliver(?:s|ed|ables?)?|produc(?:e|es|ed|ing)|outputs?|yields?|generat(?:e|es|ed|ing)|ships?|leaves? (?:you )?with|gives?(?: you)?|you(?:'ll|\u2019ll| will)? (?:get|have|receive))\b)/i;
 
 /**
  * #277: advisory when the opening does not say what work is about to be done.
