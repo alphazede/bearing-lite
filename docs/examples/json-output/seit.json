@@ -89,14 +89,14 @@
       "type": "existing-command",
       "actor": "Light Implementer",
       "command": "node --version",
-      "pass_rule": "exit 0",
+      "pass": "exit 0",
       "evidence": "the version line"
     },
     {
       "id": "CMD-WC-TEST",
       "type": "new-gate",
       "command": "node --test test/word-count.test.mjs",
-      "pass_rule": "exit 0",
+      "pass": "exit 0",
       "evidence": "the test runner's report"
     }
   ],
@@ -137,7 +137,7 @@
       "stimulus_or_procedure": "Run word-count on the three-word file with --json and parse standard output.",
       "expected_result": "One JSON object with words 3, lines 1 and bytes 14, and exit code 0.",
       "observable_evidence": "The parsed object and the exit code in the test report.",
-      "pass_fail_rule": "PASS if all three integers match and the exit code is 0; FAIL otherwise.",
+      "pass_fail_rule": "PASS if standard output is one JSON object on one line followed by a trailing newline with all three matching integers and the exit code is 0; FAIL otherwise.",
       "method_fields": {
         "test_level": "command",
         "expected_output": "{\"words\":3,\"lines\":1,\"bytes\":14}"
@@ -179,10 +179,10 @@
       "stimulus_or_procedure": "Run word-count --json on a path that does not exist.",
       "expected_result": "Standard output is empty, standard error names the file, and the exit code is 2.",
       "observable_evidence": "Both streams and the exit code in the test report.",
-      "pass_fail_rule": "PASS if standard output is empty and the exit code is 2; FAIL otherwise.",
+      "pass_fail_rule": "PASS if standard output is empty, standard error prints the error reason naming the file, and the exit code is 2; FAIL otherwise.",
       "method_fields": {
         "test_level": "command",
-        "expected_output": "empty standard output"
+        "expected_output": "empty standard output and non-empty standard error naming the file"
       },
       "negative_or_failure_case": "A partial JSON object on standard output fails."
     }
