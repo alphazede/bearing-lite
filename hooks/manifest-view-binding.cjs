@@ -94,12 +94,10 @@ function verifyDigest(model, bytes) {
 
 function viewSpec(model) {
 	if (!model || typeof model !== "object") return null;
-	if (
-		model.view &&
-		typeof model.view === "object" &&
-		!Array.isArray(model.view)
-	) {
-		return model.view;
+	if (model.view != null) {
+		return typeof model.view === "object" && !Array.isArray(model.view)
+			? model.view
+			: null;
 	}
 	if (
 		Array.isArray(model.views) &&
