@@ -286,6 +286,46 @@ describe("#304 planning review repair paths", () => {
 		});
 	});
 
+	it("returns FAIL_ROUND for an exhausted reviewer slot before checking repair paths", (t) => {
+		const root = checkout(t);
+		assert.deepEqual(
+			evaluatePlanningReview(
+				packet(root, {
+					repair_paths: ORCHESTRATOR_OWNED,
+					reviewer_slots: [
+						{
+							slot_id: "one",
+							primary_route_ref: "independent-route",
+							fallback_route_refs: [],
+							exhausted: true,
+						},
+					],
+				}),
+			),
+			{
+				outcome: "FAIL_ROUND",
+				reason: "reviewer_slot_exhausted",
+			},
+		);
+	});
+
+	it("returns HALT for an unauthorized extra round before checking repair paths", (t) => {
+		const root = checkout(t);
+		assert.deepEqual(
+			evaluatePlanningReview(
+				packet(root, {
+					repair_paths: ORCHESTRATOR_OWNED,
+					round_number: 2,
+					completed_rounds: 1,
+				}),
+			),
+			{
+				outcome: "HALT",
+				reason: "review_round_limit",
+			},
+		);
+	});
+
 	it("names the gap at the freeze from the frozen profile, without blocking", (t) => {
 		const root = checkout(t);
 		const dir = path.join(root, PLAN);

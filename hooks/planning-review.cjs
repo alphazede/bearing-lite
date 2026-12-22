@@ -723,22 +723,6 @@ function evaluatePlanningReview(input, { historical = false } = {}) {
 			reason: "slot_binding_invalid",
 		};
 	}
-	// #304: checked before the review runs; a finished review is never reopened.
-	if (
-		input.reviewer_repair?.enabled === true &&
-		!(input.completed_rounds >= input.round_number)
-	) {
-		const hasInputs =
-			Array.isArray(input.input_digests) &&
-			input.input_digests.some((row) => validPath(row?.path));
-		const missing_paths = missingRepairPaths(input);
-		if (missing_paths.length || !hasInputs)
-			return {
-				outcome: "NEEDS_MORE_EVIDENCE",
-				reason: "repair_paths_incomplete",
-				missing_paths,
-			};
-	}
 	if (slots.some((slot) => slot.exhausted === true)) {
 		return {
 			outcome: POLICY.slot_exhaustion_outcome,
@@ -754,6 +738,22 @@ function evaluatePlanningReview(input, { historical = false } = {}) {
 		input.completed_rounds > allowedRounds
 	) {
 		return { outcome: "HALT", reason: "review_round_limit" };
+	}
+	// #304: checked before the review runs; a finished review is never reopened.
+	if (
+		input.reviewer_repair?.enabled === true &&
+		!(input.completed_rounds >= round)
+	) {
+		const hasInputs =
+			Array.isArray(input.input_digests) &&
+			input.input_digests.some((row) => validPath(row?.path));
+		const missing_paths = missingRepairPaths(input);
+		if (missing_paths.length || !hasInputs)
+			return {
+				outcome: "NEEDS_MORE_EVIDENCE",
+				reason: "repair_paths_incomplete",
+				missing_paths,
+			};
 	}
 	if (input.completed_rounds === round - 1) {
 		return { outcome: "NEEDS_MORE_EVIDENCE", reason: "review_round_pending" };
