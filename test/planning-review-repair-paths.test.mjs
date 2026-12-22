@@ -1327,6 +1327,63 @@ describe("#304 planning review repair paths", () => {
 			JSON.stringify(draftMalformed),
 		);
 
+		// Unpinned wave.input_digests with a stale path cannot seed epoch inheritance to hide Round 2's missing paths.
+		const staleAlias = `${PLAN}/stale-alias.md`;
+		const stalePathRows = [
+			...REVIEWED.slice(0, -1).map((file) => ({
+				path: file === REVIEWED[0] ? staleAlias : file,
+				sha256: sha(file),
+			})),
+			{ path: laterFile, sha256: sha(laterFile) },
+			{ path: `${PLAN}/seit.json`, sha256: sha(seitBytes) },
+		];
+		const r2HidingFirst = writeReceipt("r2-hiding-first.json", {
+			...reviewWithoutInputs,
+			round_number: 2,
+			completed_rounds: 2,
+			repair_paths: [...REVIEWED.slice(1), staleAlias, laterFile],
+		});
+		assert.deepEqual(
+			freezeImpl({
+				planning_wave: {
+					input_digests: stalePathRows,
+					review_receipt: r1NoInputs,
+					repairs: 0,
+					owner_authorized_rounds: [
+						{
+							round_number: 2,
+							owner_decision: "OD-2",
+							review_receipt: r2HidingFirst,
+							repairs: 0,
+						},
+					],
+				},
+			}).filter((finding) => finding.round_number === 2),
+			[
+				{
+					code: CODE,
+					round_number: 2,
+					missing_paths: [REVIEWED[0]],
+					blocking: false,
+				},
+			],
+		);
+
+		// A missing final_technical_plan omitted from manifest_digest is not attributed to an earlier matching review via package fallback.
+		assert.deepEqual(
+			freezeImpl({
+				final_technical_plan: {
+					path: `${PLAN}/pending-technical-plan.md`,
+					sha256: sha("# Pending"),
+				},
+				planning_wave: {
+					review_receipt: r1NoInputs,
+					repairs: 0,
+				},
+			}),
+			[],
+		);
+
 		// When a later correction exists, Round 2 of planning_wave is not latest and does not fall back.
 		assert.deepEqual(
 			freezeImpl({
