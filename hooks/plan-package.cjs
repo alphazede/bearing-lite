@@ -1310,12 +1310,33 @@ function checkPlanningWave(
  * authors while the frozen profile enables Reviewer repair. Advisory, because the
  * one review is spent; the receipt itself is checked with its wave.
  */
-function checkReviewRepairPaths(implementation, dir) {
+function checkReviewRepairPaths(implementation, dir, seit, inputDigests) {
 	const settings = implementation.journey_settings;
 	if (
 		implementation.profile_freeze?.snapshot?.reviewer_repair?.enabled !== true
 	)
 		return [];
+	const validDigestPath = (row) =>
+		typeof row?.path === "string" &&
+		row.path.trim().length > 0 &&
+		!row.path.includes("\0");
+	const hasValidDigests = (rows) =>
+		Array.isArray(rows) && rows.some(validDigestPath);
+	const fallbackDigests = () => {
+		if (hasValidDigests(inputDigests)) return inputDigests;
+		const resolvedDir = path.resolve(dir);
+		const root = repoRoot(resolvedDir);
+		const inputs = planningInputs(seit, implementation).filter(validDigestPath);
+		if (seit || fs.existsSync(path.join(resolvedDir, "seit.json"))) {
+			inputs.push({
+				path: path
+					.relative(root, path.join(resolvedDir, "seit.json"))
+					.split(path.sep)
+					.join("/"),
+			});
+		}
+		return inputs;
+	};
 	const corrections = settings?.planning_corrections;
 	const waves = [
 		settings?.planning_wave,
@@ -1328,7 +1349,16 @@ function checkReviewRepairPaths(implementation, dir) {
 			const review = withContainedFile(fs.realpathSync(dir), receipt, (fd) =>
 				JSON.parse(fs.readFileSync(fd, "utf8")),
 			);
-			const missing_paths = missingRepairPaths({ ...review, plan_dir: dir });
+			const effectiveDigests = hasValidDigests(review.input_digests)
+				? review.input_digests
+				: hasValidDigests(wave.input_digests)
+					? wave.input_digests
+					: fallbackDigests();
+			const missing_paths = missingRepairPaths({
+				...review,
+				input_digests: effectiveDigests,
+				plan_dir: dir,
+			});
 			if (!missing_paths.length) return [];
 			return [
 				{
@@ -2123,7 +2153,12 @@ function freeze(dir, { stage = "final" } = {}) {
 						...(stage === "final"
 							? checkFinalRegister(dir, seit, implementation, digests)
 							: []),
-						...checkReviewRepairPaths(implementation, dir),
+						...checkReviewRepairPaths(
+							implementation,
+							dir,
+							seit,
+							digests.input_digests,
+						),
 						...checkBoundaryContract(implementation, seit),
 						...checkSerialChains(implementation),
 						...checkLiveWaveProfile(implementation),

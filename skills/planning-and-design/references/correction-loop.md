@@ -26,13 +26,16 @@ or `integration_test`) under an authorized return. Preserve the existing
 allowance and selected route; authorize any extra invocation explicitly.
 
 1. Freeze the complete before snapshot and candidate identity. Aggregate named
-   findings to one per UID. Dispatch only those findings in a delta packet.
-   Delta packets let the author fix its own defects found in the delta (never
-   constrain a delta packet with "nothing else changed" to block self-repair);
-   record any additional defect fixed in the return. An `exact_text` finding
-   supplies the complete corrected statement verbatim and changes wording only;
-   semantic, rationale, verification, allocation, glossary-definition, or
-   reference changes are `requires_regate`.
+   findings to one per UID. When Reviewer repair is enabled
+   (`reviewer_repair.enabled`), the Reviewer applies those validated findings
+   in-session without launching an author delta packet. When Reviewer repair is
+   disabled, dispatch only those findings to the owning author in a delta
+   packet. Delta packets let the author fix its own defects found in the delta
+   (never constrain a delta packet with "nothing else changed" to block
+   self-repair); record any additional defect fixed in the return. An
+   `exact_text` finding supplies the complete corrected statement verbatim and
+   changes wording only; semantic, rationale, verification, allocation,
+   glossary-definition, or reference changes are `requires_regate`.
 2. Apply the named findings. Copy exact text directly, without paraphrasing.
    Retain all other row fields. For the `hooks/correction-delta.cjs` register-row
    check, export the complete after snapshot using the same projection as before;
