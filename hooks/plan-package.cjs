@@ -1470,18 +1470,17 @@ function checkReviewRepairPaths(
 				epoch = null;
 			}
 			if (!review) return [];
-			const isLatestRound = isLatest && roundIndex === rounds.length - 1;
 			const packageMatchesCandidate =
+				isLatest &&
 				typeof manifestDigest === "string" &&
 				HASH64.test(manifestDigest) &&
 				review.candidate?.candidate_digest === manifestDigest &&
 				!roundRepaired &&
 				(wave.closing_candidate === undefined ||
 					sameCandidate(review.candidate, wave.closing_candidate));
-			const packageSnapshot =
-				isLatestRound && packageMatchesCandidate
-					? fallbackDigests(review.candidate)
-					: [];
+			const packageSnapshot = packageMatchesCandidate
+				? fallbackDigests(review.candidate)
+				: [];
 			const effectiveDigests = packageSnapshot.length
 				? packageSnapshot
 				: isCandidateSnapshot(review.input_digests, review.candidate)

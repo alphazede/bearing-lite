@@ -948,7 +948,24 @@ describe("#304 planning review repair paths", () => {
 			writeFileSync(path.join(dir, name), bytes);
 			return { path: name, sha256: sha(bytes) };
 		};
-		const r1NoInputs = writeReceipt("r1-no-inputs.json", reviewWithoutInputs);
+		const r1PriorCandidate = {
+			candidate_ref: "plan",
+			candidate_revision: "r1-before-later",
+			candidate_digest: sha(
+				[
+					...REVIEWED.slice(0, -1).map((file) => sha(file)),
+					sha(seitBytes),
+				].join("\n"),
+			),
+		};
+		const r1NoInputs = writeReceipt("r1-no-inputs.json", {
+			...reviewWithoutInputs,
+			candidate: r1PriorCandidate,
+		});
+		const r1CurrentNoInputs = writeReceipt(
+			"r1-current-no-inputs.json",
+			reviewWithoutInputs,
+		);
 		const r2NoInputs = writeReceipt("r2-no-inputs.json", {
 			...reviewWithoutInputs,
 			round_number: 2,
@@ -1193,6 +1210,12 @@ describe("#304 planning review repair paths", () => {
 			[
 				{
 					code: CODE,
+					round_number: 1,
+					missing_paths: [laterFile],
+					blocking: false,
+				},
+				{
+					code: CODE,
 					round_number: 2,
 					missing_paths: [laterFile],
 					blocking: false,
@@ -1396,7 +1419,7 @@ describe("#304 planning review repair paths", () => {
 				freezeImpl({
 					final_technical_plan: badLate,
 					planning_wave: {
-						review_receipt: r1NoInputs,
+						review_receipt: r1CurrentNoInputs,
 						repairs: 0,
 					},
 				}),
@@ -1667,6 +1690,47 @@ describe("#304 planning review repair paths", () => {
 				},
 			],
 		);
+
+		// A finished unrepaired Round 1 matching the current manifest still uses verified package paths when Round 2 is pending or finished on the same candidate.
+		const r1StaleReceiptPath = writeReceipt("r1-stale-receipt-path.json", {
+			...reviewWithoutInputs,
+			input_digests: stalePathRows,
+			repair_paths: [...REVIEWED.slice(1), staleAlias, laterFile],
+		});
+		const r2PendingCurrent = writeReceipt("r2-pending-current.json", {
+			...reviewWithoutInputs,
+			round_number: 2,
+			completed_rounds: 1,
+			aggregation_complete: false,
+			repair_paths: [...REVIEWED, laterFile],
+		});
+		for (const r2Receipt of [r2PendingCurrent, r2CompleteScope]) {
+			assert.deepEqual(
+				freezeImpl({
+					planning_wave: {
+						review_receipt: r1StaleReceiptPath,
+						closing_candidate: reviewWithoutInputs.candidate,
+						repairs: 0,
+						owner_authorized_rounds: [
+							{
+								round_number: 2,
+								owner_decision: "OD-2",
+								review_receipt: r2Receipt,
+								repairs: 0,
+							},
+						],
+					},
+				}),
+				[
+					{
+						code: CODE,
+						round_number: 1,
+						missing_paths: [REVIEWED[0]],
+						blocking: false,
+					},
+				],
+			);
+		}
 
 		// When a later correction exists, Round 2 of planning_wave is not latest and does not fall back.
 		assert.deepEqual(
