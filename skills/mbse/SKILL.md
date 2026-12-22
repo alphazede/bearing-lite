@@ -97,8 +97,14 @@ Loop: author → self requirements-quality pass → model and map → self-check
    `BEARING_MMDC_PUPPETEER_CONFIG` is passed as `-p`), renders with
    `htmlLabels: false`, inlines computed presentation attributes, and
    fails closed without writing when no local renderer is available.
-   Binding `format` `mermaid` with a relative `path` instead embeds the
-   source as text. The digest binds the exact source file bytes. Supply `mode`,
+   Your write set must include that SVG path (`model.svg`); name it as a gap
+   if the packet leaves it out.
+   Without `mmdc`, bind an SVG or PNG that another local renderer made from the
+   same source. If none can, return `GAPS` with a
+   `diagram_renderer_unavailable` finding, never `READY`.
+   `format` `mermaid` with a relative `path` embeds the source as text, for
+   drafts only: the final freeze refuses it (`manifest_model_view_unrendered`).
+   The digest binds the exact bytes of the bound view file. Supply `mode`,
    `source`, `revision`, `viewpoint`, `trace`, `limitations`, `render_status`,
    and view `alt`; inactive or not-applicable gives `reason` and no view).
    Write `trace` as one string containing comma-separated requirement or decision

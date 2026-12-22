@@ -484,7 +484,7 @@ describe("S3 DoD Manifest template, schema, and renderer", () => {
 		);
 	});
 
-	it("RC6-3 final freeze accepts a schema-declared Mermaid view and checks its bytes", () => {
+	it("#306 final freeze refuses an unrendered Mermaid view and accepts it once rendered", () => {
 		const dir = tempDir();
 		const source = "flowchart LR\n    A --> B\n";
 		const view = { format: "mermaid", path: "views/model.mmd" };
@@ -527,32 +527,99 @@ describe("S3 DoD Manifest template, schema, and renderer", () => {
 		writeFileSync(path.join(dir, "plan.md"), plan);
 		writeFileSync(path.join(dir, "seit.json"), seit);
 		const input = writeFixture(dir, doc, { [view.path]: source });
-		const frozen = planPackage.freeze(dir);
-		assert.equal(frozen.outcome, "PASS", JSON.stringify(frozen));
-		const flags = process.allowedNodeEnvironmentFlags.has(
-			"--no-experimental-require-module",
-		)
-			? ["--no-experimental-require-module"]
-			: [];
-		const cliFreeze = spawnSync(
-			process.execPath,
-			[...flags, path.join(ROOT, "hooks/plan-package.cjs"), dir],
-			{
-				encoding: "utf8",
-				timeout: 10_000,
-			},
-		);
-		assert.ifError(cliFreeze.error);
-		assert.equal(cliFreeze.status, 0, cliFreeze.stdout);
-		assert.equal(
-			JSON.parse(cliFreeze.stdout).manifest_digest,
-			frozen.manifest_digest,
-		);
+		const freezeCli = (...args) => {
+			const flags = process.allowedNodeEnvironmentFlags.has(
+				"--no-experimental-require-module",
+			)
+				? ["--no-experimental-require-module"]
+				: [];
+			const cli = spawnSync(
+				process.execPath,
+				[...flags, path.join(ROOT, "hooks/plan-package.cjs"), ...args, dir],
+				{ encoding: "utf8", timeout: 10_000 },
+			);
+			assert.ifError(cli.error);
+			return { status: cli.status, ...JSON.parse(cli.stdout) };
+		};
+		const unrendered = (finding) =>
+			finding.code === "manifest_model_view_unrendered" &&
+			finding.id === model.id &&
+			finding.mode === "diagram-assisted" &&
+			finding.format === "mermaid";
+
+		// The page an owner would approve holds source text, not a diagram.
+		const sourcePage = renderFile(input).html;
+		assert.match(sourcePage, /flowchart LR/);
+		assert.doesNotMatch(sourcePage, /<figure[\s\S]*?<svg/);
+		const refused = planPackage.freeze(dir);
+		assert.equal(refused.outcome, "FAIL", JSON.stringify(refused));
+		assert.ok(refused.findings.some(unrendered));
+		assert.equal(refused.findings.length, 1, JSON.stringify(refused));
+		const refusedCli = freezeCli();
+		assert.equal(refusedCli.status, 1);
+		assert.ok(refusedCli.findings.some(unrendered));
+
+		// A draft still passes, and names the gap before the owner sees the page.
+		const draft = planPackage.freeze(dir, { stage: "draft" });
+		assert.equal(draft.outcome, "PASS", JSON.stringify(draft));
+		assert.equal(draft.findings.find(unrendered)?.blocking, false);
+		assert.equal(freezeCli("draft").status, 0);
+
+		for (const [format, name, bytes] of [
+			["svg", "views/model.svg", SAFE_SVG],
+			["png", "views/model.png", PNG_1x1],
+		]) {
+			model.view = { format, path: name };
+			model.digest = `sha256:${sha256Hex(Buffer.from(bytes))}`;
+			writeFixture(dir, doc, { [name]: bytes });
+			const frozen = planPackage.freeze(dir);
+			assert.equal(frozen.outcome, "PASS", JSON.stringify(frozen));
+			const cli = freezeCli();
+			assert.equal(cli.status, 0, JSON.stringify(cli));
+			assert.equal(cli.manifest_digest, frozen.manifest_digest);
+			const { html } = renderFile(input);
+			assert.match(
+				html,
+				format === "svg"
+					? /<figure[\s\S]*?<svg/
+					: /<img src="data:image\/png;base64,/,
+			);
+			assert.doesNotMatch(html, /aria-label="Mermaid source"/);
+		}
+
+		// The Manifest shows the first planned view, so only that one counts.
+		const svgView = { format: "svg", path: "views/model.svg" };
+		delete model.view;
+		model.views = [view, svgView];
+		model.digest = digest;
+		writeFixture(dir, doc);
+		assert.ok(planPackage.freeze(dir).findings.some(unrendered));
+		model.views = [svgView, view];
+		model.digest = `sha256:${sha256Hex(Buffer.from(SAFE_SVG))}`;
+		writeFixture(dir, doc);
+		assert.equal(planPackage.freeze(dir).outcome, "PASS");
+
+		// A closeout supplement cannot replace the planned source view.
+		delete model.views;
+		model.view = view;
+		model.digest = digest;
+		doc.dod_manifest.closeout = {
+			model_views: [
+				{
+					model_id: model.id,
+					digest: `sha256:${sha256Hex(Buffer.from(SAFE_SVG))}`,
+					view: svgView,
+				},
+			],
+		};
+		writeFixture(dir, doc);
+		assert.ok(planPackage.freeze(dir).findings.some(unrendered));
+		delete doc.dod_manifest.closeout;
+
 		const schema = JSON.parse(readFileSync(SCHEMA, "utf8"));
 		assert.ok(
 			schema.$defs.dodView.properties.format.enum.includes(view.format),
 		);
-		assert.match(renderFile(input).html, /flowchart LR/);
 
 		delete model.digest;
 		writeFixture(dir, doc);

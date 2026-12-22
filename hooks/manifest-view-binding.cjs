@@ -28,7 +28,7 @@ function bindingRequirement(modelId = "<model.id>") {
 		"Minimal planning binding:",
 		`  "digest": "sha256:<hex of view bytes>",`,
 		`  "view": { "format": "svg"|"png", "path": "<path relative to implementation.json>" }`,
-		'For diagram-assisted models, "format": "mermaid" accepts a path and a digest over the source bytes.',
+		'For diagram-assisted models, "format": "mermaid" accepts a path and a digest over the source bytes while drafting only; the final freeze requires a rendered svg or png.',
 		'or SVG only: "view": { "format": "svg", "inline": "<svg ...></svg>" } with the same digest over UTF-8 inline bytes.',
 		"Append-only alternative: dod_manifest.closeout.model_views[] { model_id, digest, view } keyed to a planning model id. Supplemental entries may not rewrite planning rows or override mode, source, viewpoint, trace, limitations, activation, or an already-planned binding.",
 		"Inactive (selected=false AND required=false) or not_applicable+reason needs no view.",

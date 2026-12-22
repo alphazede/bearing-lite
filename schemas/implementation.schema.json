@@ -309,7 +309,7 @@
     "dodManifest": {
       "type": "object",
       "additionalProperties": true,
-      "description": "Structured rendering input for the versioned DoD Manifest template. Planning fields are the immutable projection; closeout is append-only. Activated models must bind a view and its digest on the planning row or via closeout.model_views. SVG accepts a path or inline markup. PNG and diagram-assisted Mermaid source views use a path. The renderer never invents views or evidence and never rewrites planning model rows.",
+      "description": "Structured rendering input for the versioned DoD Manifest template. Planning fields are the immutable projection; closeout is append-only. Activated models must bind a view and its digest on the planning row or via closeout.model_views. SVG accepts a path or inline markup. PNG and diagram-assisted Mermaid source views use a path. A Mermaid source view is for drafts only: the final freeze requires a rendered SVG or PNG. The renderer never invents views or evidence and never rewrites planning model rows.",
       "required": ["template_version", "output_name", "title"],
       "properties": {
         "template_version": { "type": "string", "const": "1.0.1" },

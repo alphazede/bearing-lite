@@ -639,8 +639,16 @@ function checkLivePins(dir, findings = []) {
 	return findings;
 }
 
-/** #153: the owner projection carries content, not just source references. */
-function checkManifestProjection(implementation, dir) {
+/**
+ * #153: the owner projection carries content, not just source references.
+ * #306: Mermaid source is not a diagram. A view the Manifest would show as
+ * source text blocks the final freeze and is advisory while drafting.
+ */
+function checkManifestProjection(
+	implementation,
+	dir,
+	{ stage = "final" } = {},
+) {
 	const manifest = implementation?.dod_manifest;
 	// Older digest-only packages have no renderer input; validate supplied projections.
 	if (manifest === undefined) return [];
@@ -798,6 +806,13 @@ function checkManifestProjection(implementation, dir) {
 					dir,
 				);
 				bound = true;
+				findings.push({
+					code: "manifest_model_view_unrendered",
+					id: model.id ?? null,
+					mode: model.mode,
+					format: view.format,
+					...(stage === "draft" ? { blocking: false } : {}),
+				});
 			} catch (error) {
 				bound = false;
 				reason = error.code || "UNSAFE_ASSET";
@@ -1952,7 +1967,7 @@ function freeze(dir, { stage = "final" } = {}) {
 						...checkLiveWaveProfile(implementation),
 					]
 				: []),
-			...checkManifestProjection(implementation, dir),
+			...checkManifestProjection(implementation, dir, { stage }),
 			...checkRoles(seit, implementation),
 			...checkWorkClass(implementation),
 			...checkPlanningRoles(implementation),
